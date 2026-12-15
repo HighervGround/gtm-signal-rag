@@ -1,6 +1,9 @@
 from fastapi import FastAPI, HTTPException, Query
+from fastapi.staticfiles import StaticFiles
+from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 from typing import Optional
+from pathlib import Path
 
 from app import db
 
@@ -48,6 +51,16 @@ class QueryRequest(BaseModel):
 
 
 app = FastAPI(title="gtm-signal-rag")
+
+# Mount static files
+static_dir = Path(__file__).parent / "static"
+app.mount("/static", StaticFiles(directory=static_dir), name="static")
+
+
+@app.get("/", response_class=FileResponse)
+def index():
+    """Serve the main UI page."""
+    return static_dir / "index.html"
 
 
 @app.get("/health")

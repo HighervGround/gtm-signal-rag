@@ -55,6 +55,47 @@ This project **retrieves those signals with citations**—no hallucinations, no 
 
 ---
 
+## UI
+
+**Live at `GET /`** – Dark, clean, responsive single-page app (vanilla JavaScript, no frameworks).
+
+### Features
+- **Question Box:** Ask natural language queries about ERP signals, vendor selections, budget approvals
+- **Example Chips:** 
+  - "Which town is earliest in buying cycle"
+  - "Where did council vote money for finance software"
+  - "What should AE do next in Columbus"
+  - "What is Suwanee replacing" (refusal demo)
+- **Filters (Optional):**
+  - Town: Filter results by territory
+  - Signal Tag: Filter by category (erp_rfp, budget_approved, vendor_selected, go_live, etc.)
+- **Answer Card:** Extractive answer with no hallucinations
+- **Source Citations:** Grid of clickable citation cards showing:
+  - Town, State
+  - Meeting date
+  - Page number
+  - Similarity score (0-100%)
+  - Direct link to PDF source
+- **Retrieved Chunks (Collapsible):** 
+  - View all retrieved chunks from search
+  - Each shows chunk ID, territory, similarity score, and content preview
+  - Transparency into how the system ranked results
+- **Territory Brief Section:**
+  - Clean table showing latest signal per territory
+  - Signal tags displayed as blue badges
+  - Next step (AE action) auto-generated from signal tags
+  - Direct links to source PDFs
+- **Dark Theme:** Easy on the eyes, production-ready
+- **Loading & Error States:** Spinner during search, error boxes for failures
+- **Mobile Responsive:** Works on desktop, tablet, mobile
+
+### Design Inspiration
+- **Morphic/Vane:** Answer + sources layout
+- **Umami:** Clean data table for territory brief
+- **Tailwind/Modern Design:** Dark mode, responsive grid, semantic HTML
+
+---
+
 ## API Endpoints
 
 ### 1. `GET /health`

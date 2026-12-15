@@ -9,6 +9,20 @@ def client():
     return TestClient(app)
 
 
+def test_index_endpoint(client):
+    """GET / returns the main UI page with title and question form."""
+    response = client.get("/")
+    assert response.status_code == 200
+    assert "text/html" in response.headers.get("content-type", "")
+    
+    # Check for key HTML elements
+    content = response.text
+    assert "GTM Signal RAG" in content
+    assert "Ask a Question" in content
+    assert "queryInput" in content  # textarea ID
+    assert "Territory Brief" in content
+
+
 def test_health_endpoint(client):
     """Health check endpoint works."""
     response = client.get("/health")

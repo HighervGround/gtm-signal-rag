@@ -1,0 +1,933 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>GTM Signal RAG</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        :root {
+            --bg-dark: #0f0f0f;
+            --bg-card: #1a1a1a;
+            --bg-hover: #2a2a2a;
+            --text-primary: #e0e0e0;
+            --text-secondary: #a0a0a0;
+            --border-color: #333333;
+            --accent: #3b82f6;
+            --accent-hover: #2563eb;
+            --success: #10b981;
+            --warning: #f59e0b;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background-color: var(--bg-dark);
+            color: var(--text-primary);
+            line-height: 1.6;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 2rem;
+        }
+
+        /* Header */
+        header {
+            border-bottom: 1px solid var(--border-color);
+            padding-bottom: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        .header-content h1 {
+            font-size: 2.5rem;
+            font-weight: 700;
+            margin-bottom: 0.5rem;
+            color: var(--text-primary);
+        }
+
+        .header-content p {
+            font-size: 1.1rem;
+            color: var(--text-secondary);
+        }
+
+        /* Main layout */
+        .main-grid {
+            display: grid;
+            grid-template-columns: 1fr;
+            gap: 2rem;
+            margin-bottom: 2rem;
+        }
+
+        @media (min-width: 1024px) {
+            .main-grid {
+                grid-template-columns: 1fr 350px;
+            }
+        }
+
+        /* Query section */
+        .query-section {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 2rem;
+        }
+
+        .query-section h2 {
+            font-size: 1.3rem;
+            margin-bottom: 1.5rem;
+            color: var(--text-primary);
+        }
+
+        .query-input-group {
+            margin-bottom: 1.5rem;
+        }
+
+        .query-input-group label {
+            display: block;
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.5rem;
+            font-weight: 500;
+        }
+
+        .query-input-group textarea {
+            width: 100%;
+            padding: 0.75rem;
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            color: var(--text-primary);
+            font-size: 1rem;
+            font-family: inherit;
+            resize: vertical;
+            min-height: 80px;
+            transition: border-color 0.2s;
+        }
+
+        .query-input-group textarea:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        /* Example chips */
+        .chips-container {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .chip {
+            display: inline-block;
+            padding: 0.5rem 1rem;
+            background: var(--bg-hover);
+            border: 1px solid var(--border-color);
+            border-radius: 20px;
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            cursor: pointer;
+            transition: all 0.2s;
+        }
+
+        .chip:hover {
+            background: var(--accent);
+            border-color: var(--accent);
+            color: white;
+        }
+
+        /* Filters */
+        .filters-row {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 1rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .filter-group {
+            display: flex;
+            flex-direction: column;
+        }
+
+        .filter-group label {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+            margin-bottom: 0.4rem;
+            font-weight: 500;
+        }
+
+        .filter-group input {
+            padding: 0.5rem;
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 4px;
+            color: var(--text-primary);
+            font-size: 0.9rem;
+            transition: border-color 0.2s;
+        }
+
+        .filter-group input:focus {
+            outline: none;
+            border-color: var(--accent);
+        }
+
+        /* Ask button */
+        .button-group {
+            display: flex;
+            gap: 1rem;
+        }
+
+        button {
+            flex: 1;
+            padding: 0.75rem 1.5rem;
+            background: var(--accent);
+            color: white;
+            border: none;
+            border-radius: 6px;
+            font-size: 1rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: background 0.2s;
+        }
+
+        button:hover {
+            background: var(--accent-hover);
+        }
+
+        button:disabled {
+            background: var(--text-secondary);
+            cursor: not-allowed;
+            opacity: 0.6;
+        }
+
+        button.secondary {
+            background: var(--bg-hover);
+            color: var(--text-primary);
+            border: 1px solid var(--border-color);
+        }
+
+        button.secondary:hover {
+            background: var(--border-color);
+        }
+
+        /* Sidebar */
+        .sidebar {
+            display: none;
+        }
+
+        @media (min-width: 1024px) {
+            .sidebar {
+                display: block;
+            }
+        }
+
+        .sidebar-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1rem;
+        }
+
+        .sidebar-card h3 {
+            font-size: 1rem;
+            margin-bottom: 1rem;
+            color: var(--text-primary);
+        }
+
+        .sidebar-card p {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            line-height: 1.5;
+        }
+
+        /* Results section */
+        .results-section {
+            margin-top: 2rem;
+        }
+
+        .loading-spinner {
+            display: inline-block;
+            width: 20px;
+            height: 20px;
+            border: 3px solid var(--border-color);
+            border-top-color: var(--accent);
+            border-radius: 50%;
+            animation: spin 0.8s linear infinite;
+            margin-right: 0.5rem;
+            vertical-align: middle;
+        }
+
+        @keyframes spin {
+            to { transform: rotate(360deg); }
+        }
+
+        .loading {
+            display: flex;
+            align-items: center;
+            padding: 2rem;
+            color: var(--text-secondary);
+        }
+
+        .error-box {
+            background: rgba(239, 68, 68, 0.1);
+            border: 1px solid rgba(239, 68, 68, 0.3);
+            border-radius: 8px;
+            padding: 1rem;
+            color: #fca5a5;
+            margin-bottom: 1rem;
+        }
+
+        .refusal-box {
+            background: rgba(249, 115, 22, 0.1);
+            border: 1px solid rgba(249, 115, 22, 0.3);
+            border-radius: 8px;
+            padding: 1.5rem;
+            color: #fed7aa;
+            text-align: center;
+            margin-bottom: 1rem;
+        }
+
+        .refusal-box p {
+            font-size: 1.1rem;
+            margin-bottom: 0.5rem;
+        }
+
+        .refusal-box .refusal-reason {
+            font-size: 0.9rem;
+            color: var(--text-secondary);
+            margin-top: 1rem;
+        }
+
+        /* Answer card */
+        .answer-card {
+            background: var(--bg-card);
+            border: 1px solid var(--border-color);
+            border-radius: 8px;
+            padding: 1.5rem;
+            margin-bottom: 1.5rem;
+        }
+
+        .answer-card h3 {
+            font-size: 1rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .answer-text {
+            font-size: 1.1rem;
+            line-height: 1.8;
+            color: var(--text-primary);
+            margin-bottom: 1rem;
+        }
+
+        /* Citations */
+        .citations-section {
+            margin-top: 1.5rem;
+        }
+
+        .citations-title {
+            font-size: 0.95rem;
+            color: var(--text-secondary);
+            margin-bottom: 1rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .citations-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+            gap: 1rem;
+        }
+
+        .citation-card {
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 1rem;
+            font-size: 0.9rem;
+        }
+
+        .citation-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: start;
+            margin-bottom: 0.75rem;
+        }
+
+        .citation-town {
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        .citation-state {
+            font-size: 0.85rem;
+            color: var(--text-secondary);
+        }
+
+        .citation-similarity {
+            display: inline-block;
+            background: var(--accent);
+            color: white;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-weight: 600;
+        }
+
+        .citation-meta {
+            display: flex;
+            flex-direction: column;
+            gap: 0.5rem;
+            margin-bottom: 0.75rem;
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+
+        .citation-meta div {
+            display: flex;
+            justify-content: space-between;
+        }
+
+        .citation-link {
+            display: inline-block;
+            margin-top: 0.75rem;
+            padding: 0.5rem 0.75rem;
+            background: var(--accent);
+            color: white;
+            text-decoration: none;
+            border-radius: 4px;
+            font-size: 0.85rem;
+            transition: background 0.2s;
+        }
+
+        .citation-link:hover {
+            background: var(--accent-hover);
+        }
+
+        /* Retrieved chunks collapsible */
+        .chunks-section {
+            margin-top: 1.5rem;
+            border-top: 1px solid var(--border-color);
+            padding-top: 1.5rem;
+        }
+
+        .chunks-toggle {
+            display: flex;
+            align-items: center;
+            gap: 0.5rem;
+            padding: 0.75rem;
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            cursor: pointer;
+            color: var(--text-primary);
+            font-weight: 500;
+            user-select: none;
+            transition: all 0.2s;
+        }
+
+        .chunks-toggle:hover {
+            background: var(--bg-hover);
+        }
+
+        .toggle-icon {
+            display: inline-block;
+            transition: transform 0.2s;
+        }
+
+        .chunks-toggle.collapsed .toggle-icon {
+            transform: rotate(-90deg);
+        }
+
+        .chunks-content {
+            display: none;
+            margin-top: 1rem;
+        }
+
+        .chunks-content.expanded {
+            display: block;
+        }
+
+        .chunk-item {
+            background: var(--bg-dark);
+            border: 1px solid var(--border-color);
+            border-radius: 6px;
+            padding: 1rem;
+            margin-bottom: 0.75rem;
+        }
+
+        .chunk-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 0.75rem;
+            font-size: 0.9rem;
+        }
+
+        .chunk-id {
+            color: var(--text-secondary);
+            font-weight: 500;
+        }
+
+        .chunk-similarity {
+            background: var(--accent);
+            color: white;
+            padding: 0.25rem 0.5rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+        }
+
+        .chunk-content {
+            color: var(--text-secondary);
+            font-size: 0.9rem;
+            line-height: 1.6;
+        }
+
+        /* Territory brief section */
+        .territory-section {
+            margin-top: 3rem;
+            border-top: 2px solid var(--border-color);
+            padding-top: 2rem;
+        }
+
+        .territory-section h2 {
+            font-size: 1.5rem;
+            margin-bottom: 1.5rem;
+            color: var(--text-primary);
+        }
+
+        .territory-loading {
+            text-align: center;
+            padding: 2rem;
+            color: var(--text-secondary);
+        }
+
+        .territory-table {
+            width: 100%;
+            border-collapse: collapse;
+            font-size: 0.95rem;
+        }
+
+        .territory-table th {
+            background: var(--bg-hover);
+            color: var(--text-secondary);
+            padding: 1rem;
+            text-align: left;
+            font-weight: 600;
+            border-bottom: 2px solid var(--border-color);
+            font-size: 0.85rem;
+            text-transform: uppercase;
+            letter-spacing: 0.05em;
+        }
+
+        .territory-table td {
+            padding: 1rem;
+            border-bottom: 1px solid var(--border-color);
+            color: var(--text-secondary);
+        }
+
+        .territory-table tr:hover {
+            background: var(--bg-hover);
+        }
+
+        .territory-town {
+            color: var(--text-primary);
+            font-weight: 600;
+        }
+
+        .territory-signal {
+            color: var(--text-primary);
+            line-height: 1.5;
+            max-width: 400px;
+        }
+
+        .territory-tags {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 0.5rem;
+        }
+
+        .tag {
+            display: inline-block;
+            background: var(--accent);
+            color: white;
+            padding: 0.25rem 0.65rem;
+            border-radius: 12px;
+            font-size: 0.75rem;
+            font-weight: 600;
+        }
+
+        .territory-next-step {
+            color: var(--text-secondary);
+            line-height: 1.5;
+            max-width: 300px;
+        }
+
+        .territory-citation {
+            color: var(--text-secondary);
+            font-size: 0.85rem;
+        }
+
+        .territory-citation a {
+            color: var(--accent);
+            text-decoration: none;
+            transition: color 0.2s;
+        }
+
+        .territory-citation a:hover {
+            color: var(--accent-hover);
+        }
+
+        /* Responsive adjustments */
+        @media (max-width: 768px) {
+            .container {
+                padding: 1rem;
+            }
+
+            .header-content h1 {
+                font-size: 1.75rem;
+            }
+
+            .query-section {
+                padding: 1.5rem;
+            }
+
+            .filters-row {
+                grid-template-columns: 1fr;
+            }
+
+            .citations-grid {
+                grid-template-columns: 1fr;
+            }
+
+            .territory-table {
+                font-size: 0.85rem;
+            }
+
+            .territory-table th,
+            .territory-table td {
+                padding: 0.75rem;
+            }
+
+            .territory-signal,
+            .territory-next-step {
+                max-width: 100%;
+            }
+        }
+
+        /* Utility classes */
+        .hidden {
+            display: none !important;
+        }
+
+        .text-center {
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <!-- Header -->
+        <header>
+            <div class="header-content">
+                <h1>GTM Signal RAG</h1>
+                <p>ERP buying signals from public council documents</p>
+            </div>
+        </header>
+
+        <!-- Main Grid -->
+        <div class="main-grid">
+            <!-- Query Section -->
+            <div class="query-section">
+                <h2>Ask a Question</h2>
+
+                <!-- Example chips -->
+                <div class="chips-container">
+                    <div class="chip" onclick="setQuestion('Which town is earliest in buying cycle')">Which town is earliest in buying cycle</div>
+                    <div class="chip" onclick="setQuestion('Where did council vote money for finance software')">Where did council vote money for finance software</div>
+                    <div class="chip" onclick="setQuestion('What should AE do next in Columbus')">What should AE do next in Columbus</div>
+                    <div class="chip" onclick="setQuestion('What is Suwanee replacing')">What is Suwanee replacing</div>
+                </div>
+
+                <!-- Query input -->
+                <div class="query-input-group">
+                    <textarea id="queryInput" placeholder="Ask anything about ERP signals, council budgets, vendor selections..."></textarea>
+                </div>
+
+                <!-- Filters -->
+                <div class="filters-row">
+                    <div class="filter-group">
+                        <label for="townFilter">Town (optional)</label>
+                        <input type="text" id="townFilter" placeholder="e.g., Columbus">
+                    </div>
+                    <div class="filter-group">
+                        <label for="signalTagFilter">Signal Tag (optional)</label>
+                        <input type="text" id="signalTagFilter" placeholder="e.g., erp_rfp">
+                    </div>
+                </div>
+
+                <!-- Buttons -->
+                <div class="button-group">
+                    <button onclick="askQuestion()">Ask</button>
+                    <button class="secondary" onclick="clearForm()">Clear</button>
+                </div>
+            </div>
+
+            <!-- Sidebar -->
+            <div class="sidebar">
+                <div class="sidebar-card">
+                    <h3>Signal Tags</h3>
+                    <p><strong>erp_rfp</strong> - RFP published for ERP</p>
+                    <p><strong>budget_approved</strong> - Budget vote passed</p>
+                    <p><strong>vendor_selected</strong> - Vendor choice made</p>
+                    <p><strong>go_live</strong> - Implementation underway</p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Results Section -->
+        <div class="results-section" id="resultsSection" style="display: none;">
+            <div id="answerContainer"></div>
+        </div>
+
+        <!-- Territory Brief Section -->
+        <div class="territory-section">
+            <h2>Territory Brief</h2>
+            <div id="territoryContainer"></div>
+        </div>
+    </div>
+
+    <script>
+        // Set query from chip
+        function setQuestion(text) {
+            document.getElementById('queryInput').value = text;
+            document.getElementById('queryInput').focus();
+        }
+
+        // Clear form
+        function clearForm() {
+            document.getElementById('queryInput').value = '';
+            document.getElementById('townFilter').value = '';
+            document.getElementById('signalTagFilter').value = '';
+            document.getElementById('resultsSection').style.display = 'none';
+            document.getElementById('answerContainer').innerHTML = '';
+        }
+
+        // Format similarity percentage
+        function formatSimilarity(similarity) {
+            return (similarity * 100).toFixed(0) + '%';
+        }
+
+        // Toggle chunks visibility
+        function toggleChunks(button) {
+            const isCollapsed = button.classList.contains('collapsed');
+            const content = button.nextElementSibling;
+            
+            if (isCollapsed) {
+                button.classList.remove('collapsed');
+                content.classList.add('expanded');
+            } else {
+                button.classList.add('collapsed');
+                content.classList.remove('expanded');
+            }
+        }
+
+        // Ask question
+        async function askQuestion() {
+            const question = document.getElementById('queryInput').value.trim();
+            const town = document.getElementById('townFilter').value.trim() || null;
+            const signalTag = document.getElementById('signalTagFilter').value.trim() || null;
+
+            if (!question) {
+                alert('Please enter a question');
+                return;
+            }
+
+            const resultsSection = document.getElementById('resultsSection');
+            const answerContainer = document.getElementById('answerContainer');
+
+            // Show loading state
+            resultsSection.style.display = 'block';
+            answerContainer.innerHTML = `<div class="loading"><span class="loading-spinner"></span>Searching signals...</div>`;
+
+            try {
+                const response = await fetch('/query', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({
+                        question: question,
+                        top_k: 5,
+                        town: town,
+                        signal_tag: signalTag,
+                    }),
+                });
+
+                if (!response.ok) {
+                    throw new Error(`HTTP ${response.status}`);
+                }
+
+                const data = await response.json();
+                renderAnswer(data, answerContainer);
+            } catch (error) {
+                answerContainer.innerHTML = `<div class="error-box"><strong>Error:</strong> ${error.message}</div>`;
+            }
+        }
+
+        // Render answer
+        function renderAnswer(data, container) {
+            let html = '<div class="answer-card">';
+
+            // Check for honest refusal
+            if (!data.answer || data.answer.includes('No evidence')) {
+                html += `
+                    <div class="refusal-box">
+                        <p>No evidence in corpus</p>
+                        <div class="refusal-reason">This question doesn't match available documents. Try different keywords or check the Territory Brief below.</div>
+                    </div>
+                `;
+            } else {
+                html += `
+                    <h3>Answer</h3>
+                    <div class="answer-text">${escapeHtml(data.answer)}</div>
+                `;
+
+                // Citations
+                if (data.citations && data.citations.length > 0) {
+                    html += '<div class="citations-section">';
+                    html += '<div class="citations-title">Sources</div>';
+                    html += '<div class="citations-grid">';
+                    
+                    data.citations.forEach(citation => {
+                        html += `
+                            <div class="citation-card">
+                                <div class="citation-header">
+                                    <div>
+                                        <div class="citation-town">${escapeHtml(citation.town)}</div>
+                                        <div class="citation-state">${escapeHtml(citation.state)}</div>
+                                    </div>
+                                    <div class="citation-similarity">${formatSimilarity(citation.similarity)}</div>
+                                </div>
+                                <div class="citation-meta">
+                                    <div>
+                                        <span>Date:</span>
+                                        <span>${escapeHtml(citation.meeting_date)}</span>
+                                    </div>
+                                    <div>
+                                        <span>Page:</span>
+                                        <span>${citation.page}</span>
+                                    </div>
+                                </div>
+                                <a class="citation-link" href="${escapeHtml(citation.source_url)}" target="_blank">View Source</a>
+                            </div>
+                        `;
+                    });
+                    
+                    html += '</div></div>';
+                }
+            }
+
+            // Retrieved chunks (collapsible)
+            if (data.retrieved_chunks && data.retrieved_chunks.length > 0) {
+                html += '<div class="chunks-section">';
+                html += `<div class="chunks-toggle collapsed" onclick="toggleChunks(this)"><span class="toggle-icon">▶</span> Retrieved Chunks (${data.retrieved_chunks.length})</div>`;
+                html += '<div class="chunks-content">';
+                
+                data.retrieved_chunks.forEach((chunk, idx) => {
+                    const preview = chunk.content.substring(0, 150) + (chunk.content.length > 150 ? '...' : '');
+                    html += `
+                        <div class="chunk-item">
+                            <div class="chunk-header">
+                                <span class="chunk-id">Chunk ${chunk.chunk_id} (${escapeHtml(chunk.town)}, ${escapeHtml(chunk.state)})</span>
+                                <span class="chunk-similarity">${formatSimilarity(chunk.similarity)}</span>
+                            </div>
+                            <div class="chunk-content">${escapeHtml(preview)}</div>
+                        </div>
+                    `;
+                });
+                
+                html += '</div></div>';
+            }
+
+            html += '</div>';
+            container.innerHTML = html;
+        }
+
+        // Escape HTML
+        function escapeHtml(text) {
+            const map = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#039;',
+            };
+            return text.replace(/[&<>"']/g, m => map[m]);
+        }
+
+        // Load territory brief
+        async function loadTerritoryBrief() {
+            const container = document.getElementById('territoryContainer');
+            container.innerHTML = `<div class="territory-loading"><span class="loading-spinner"></span>Loading territory brief...</div>`;
+
+            try {
+                const response = await fetch('/territory-brief');
+                if (!response.ok) throw new Error(`HTTP ${response.status}`);
+
+                const data = await response.json();
+
+                if (!data || data.length === 0) {
+                    container.innerHTML = '<div class="territory-loading">No territory signals available yet.</div>';
+                    return;
+                }
+
+                let html = '<table class="territory-table"><thead><tr>';
+                html += '<th>Town</th>';
+                html += '<th>Latest Signal</th>';
+                html += '<th>Tags</th>';
+                html += '<th>Meeting Date</th>';
+                html += '<th>Next Step</th>';
+                html += '<th>Source</th>';
+                html += '</tr></thead><tbody>';
+
+                data.forEach(signal => {
+                    html += '<tr>';
+                    html += `<td class="territory-town">${escapeHtml(signal.town)}, ${escapeHtml(signal.state)}</td>`;
+                    html += `<td class="territory-signal">${escapeHtml(signal.latest_signal)}</td>`;
+                    html += '<td class="territory-tags">';
+                    (signal.tags || []).forEach(tag => {
+                        html += `<span class="tag">${escapeHtml(tag)}</span>`;
+                    });
+                    html += '</td>';
+                    html += `<td>${escapeHtml(signal.meeting_date)}</td>`;
+                    html += `<td class="territory-next-step">${escapeHtml(signal.next_step)}</td>`;
+                    html += `<td class="territory-citation"><a href="${escapeHtml(signal.citation.source_url)}" target="_blank">PDF</a></td>`;
+                    html += '</tr>';
+                });
+
+                html += '</tbody></table>';
+                container.innerHTML = html;
+            } catch (error) {
+                container.innerHTML = `<div class="error-box"><strong>Error loading territory brief:</strong> ${error.message}</div>`;
+            }
+        }
+
+        // Load territory brief on page load
+        document.addEventListener('DOMContentLoaded', loadTerritoryBrief);
+
+        // Allow Enter to submit query
+        document.getElementById('queryInput').addEventListener('keydown', function(e) {
+            if (e.ctrlKey && e.key === 'Enter') {
+                askQuestion();
+            }
+        });
+    </script>
+</body>
+</html>
