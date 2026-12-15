@@ -11,7 +11,7 @@ create table if not exists documents (
     unique (town, meeting_date, filename)
 );
 
--- 1536 dims = OpenAI text-embedding-3-small; change if the embedding model changes
+-- 384 dims = local FastEmbed BAAI/bge-small-en-v1.5
 create table if not exists chunks (
     id          bigserial primary key,
     document_id bigint not null references documents(id) on delete cascade,
@@ -19,7 +19,7 @@ create table if not exists chunks (
     page        int,
     content     text not null,
     signal_tags text[] not null default '{}',
-    embedding   vector(1536),
+    embedding   vector(384),
     unique (document_id, chunk_index)
 );
 

@@ -1,7 +1,7 @@
 """Ingest council PDFs: download/read -> per-page text -> chunk -> embed -> insert.
 
 Usage:
-    python -m scripts.ingest --dry-run            # no DB/OpenAI writes
+    python -m scripts.ingest --dry-run            # no DB writes, no embedding
     python -m scripts.ingest                      # ingest manifest
     python -m scripts.ingest --only Duluth
     python -m scripts.ingest --pdf path.pdf --town X --state GA --date 2025-01-01 --tags a,b
@@ -20,12 +20,12 @@ from pypdf import PdfReader
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / "data" / "manifest.json"
-EMBED_MODEL = "text-embedding-3-small"
-# ~0.75 words per token; avoids a tokenizer download
+EMBED_MODEL = "BAAI/bge-small-en-v1.5"
+EMBED_DIM = 384
+# ~0.75 words per token (estimate; bge-small max is 512 tokens, so 400 leaves headroom)
 WORDS_PER_TOKEN = 0.75
-CHUNK_TOKENS = 800
-OVERLAP_TOKENS = 100
-EMBED_BATCH = 64
+CHUNK_TOKENS = 400
+OVERLAP_TOKENS = 50
 
 DATE_RE = re.compile(
     r"\b(January|February|March|April|May|June|July|August|September|October|November|December)"
@@ -84,17 +84,15 @@ def find_meeting_date(pages: list[tuple[int, str]]) -> date | None:
     return None
 
 
+_model = None
+
+
 def embed(texts: list[str]) -> list[list[float]]:
-    from openai import OpenAI
-    from app.config import settings
-    if not settings.openai_api_key:
-        raise RuntimeError("OPENAI_API_KEY is not set (.env)")
-    client = OpenAI(api_key=settings.openai_api_key)
-    out = []
-    for i in range(0, len(texts), EMBED_BATCH):
-        resp = client.embeddings.create(model=EMBED_MODEL, input=texts[i:i + EMBED_BATCH])
-        out.extend(d.embedding for d in resp.data)
-    return out
+    global _model
+    if _model is None:
+        from fastembed import TextEmbedding
+        _model = TextEmbedding(model_name=EMBED_MODEL)
+    return [v.tolist() for v in _model.embed(texts)]
 
 
 def filename_for(source: str) -> str:
@@ -141,6 +139,8 @@ def process(doc: dict, conn, dry_run: bool) -> str:
     if md is None:
         return "meeting_date not in manifest and not found in text; add it to manifest"
     vectors = embed([c["content"] for c in chunks])
+    assert len(vectors) == len(chunks)
+    assert all(len(v) == EMBED_DIM for v in vectors), f"expected {EMBED_DIM}-dim embeddings"
     return store(conn, doc, md, chunks, vectors, filename_for(doc["source_url"]))
 
 

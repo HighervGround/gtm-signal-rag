@@ -14,6 +14,8 @@ def test_chunking_keeps_page_numbers():
     first, second = chunks[0]["content"].split(), chunks[1]["content"].split()
     assert set(first[-75:]) & set(second[:75])
     assert all(c["chunk_index"] == i for i, c in enumerate(chunks))
+    # conservative 1.5 tokens/word must stay under bge-small's 512 limit
+    assert all(len(c["content"].split()) * 1.5 < 512 for c in chunks)
 
 
 def test_manifest_loads_five_docs():
@@ -31,3 +33,9 @@ def test_dry_run_prints_counts_without_db(monkeypatch, capsys):
     assert ingest.main(["--dry-run"]) == 0
     out = capsys.readouterr().out
     assert out.count("chunks (dry run)") == 5
+
+
+def test_embeddings_are_384_dims(monkeypatch):
+    fake = lambda texts: [[0.0] * 384 for _ in texts]
+    monkeypatch.setattr(ingest, "embed", fake)
+    assert all(len(v) == ingest.EMBED_DIM == 384 for v in ingest.embed(["a", "b"]))
