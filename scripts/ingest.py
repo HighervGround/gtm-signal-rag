@@ -42,15 +42,39 @@ def load_manifest(path: Path = MANIFEST) -> list[dict]:
     return docs
 
 
-def fetch_pdf(source: str) -> bytes:
+def fetch_pdf(source: str, town: str | None = None) -> bytes:
+    """Fetch PDF from source, preferring local data/pdfs/<town>.pdf if available."""
+    # Try local file first if town is provided
+    if town:
+        local_path = ROOT / "data" / "pdfs" / f"{town}.pdf"
+        if local_path.exists():
+            data = local_path.read_bytes()
+            if data.startswith(b"%PDF"):
+                return data
+    
+    # Then try provided source
     if not source.startswith(("http://", "https://")):
-        return Path(source).read_bytes()
+        data = Path(source).read_bytes()
+        if not data.startswith(b"%PDF"):
+            raise ValueError(f"not a PDF (file exists but invalid magic bytes)")
+        return data
+    
+    # Download from URL
     r = httpx.get(source, follow_redirects=True, timeout=60,
                   headers={"User-Agent": "Mozilla/5.0 gtm-signal-rag"})
     r.raise_for_status()
+    
+    # Check for HTML or access denied responses
+    content_type = r.headers.get('content-type', '').lower()
+    if 'html' in content_type or '403' in str(r.status_code) or '401' in str(r.status_code):
+        raise ValueError(f"access denied or HTML response (content-type: {content_type})")
+    
+    if not r.content:
+        raise ValueError("empty response from server")
+    
     if not r.content.startswith(b"%PDF"):
-        raise ValueError(f"not a PDF (content-type {r.headers.get('content-type')}); "
-                         "download it manually and use --pdf")
+        raise ValueError(f"not a PDF (content-type {r.headers.get('content-type')})")
+    
     return r.content
 
 
@@ -125,19 +149,30 @@ def store(conn, doc: dict, meeting_date: date, chunks: list[dict],
 
 def process(doc: dict, conn, dry_run: bool) -> str:
     source = doc.get("pdf") or doc["source_url"]
-    pages = extract_pages(fetch_pdf(source))
+    try:
+        pages = extract_pages(fetch_pdf(source, town=doc.get("town")))
+    except (ValueError, IOError) as e:
+        return str(e)
+    
+    if not pages:
+        return "empty PDF or no extractable text"
+    
     chunks = chunk_pages(pages)
     if not chunks:
         return "no extractable text (scanned PDF?)"
+    
     if dry_run:
         return f"{len(pages)} pages -> {len(chunks)} chunks (dry run)"
+    
     if conn.execute("select 1 from documents where source_url = %s",
                     (doc["source_url"],)).fetchone():
         return "skipped (already ingested)"
+    
     md = doc.get("meeting_date")
     md = date.fromisoformat(md) if md else find_meeting_date(pages)
     if md is None:
         return "meeting_date not in manifest and not found in text; add it to manifest"
+    
     vectors = embed([c["content"] for c in chunks])
     assert len(vectors) == len(chunks)
     assert all(len(v) == EMBED_DIM for v in vectors), f"expected {EMBED_DIM}-dim embeddings"
@@ -166,9 +201,12 @@ def main(argv=None) -> int:
         from app import db
         conn = db.connect()
     failures = 0
+    skips = 0
     for d in docs:
         try:
             result = process(d, conn, args.dry_run)
+            if result.startswith("skipped"):
+                skips += 1
         except Exception as e:
             failures += 1
             result = f"ERROR {type(e).__name__}: {e}"
