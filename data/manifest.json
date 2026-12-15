@@ -1,0 +1,33 @@
+[
+  {
+    "town": "Suwanee",
+    "state": "GA",
+    "source_url": "https://ssl.doas.state.ga.us/gpr/eventDetails?eSourceNumber=PE-66725-NONST-2025-000000014&sourceSystemType=gpr20",
+    "signal_tags": ["erp_rfp", "incumbent_bsa", "budget_or_procurement"]
+  },
+  {
+    "town": "Duluth",
+    "state": "GA",
+    "source_url": "https://ssl.doas.state.ga.us/gpr/downloadAttachment?attachmentId=51268540&sourceSystemType=gpr20",
+    "signal_tags": ["erp_rfp", "incumbent_tyler", "competitor_tyler"]
+  },
+  {
+    "town": "Garden City",
+    "state": "GA",
+    "source_url": "https://www.gardencity-ga.gov/files/assets/city/v/1/council/documents/council-meetings/archives/minutes/city-council-minutes-2325.pdf",
+    "signal_tags": ["council_vote", "incumbent_tyler", "budget_approved"]
+  },
+  {
+    "town": "Columbus",
+    "state": "GA",
+    "source_url": "https://mccmeetingspublic.blob.core.usgovcloudapi.net/columga-meet-71aa648697644fc1874e0e2f82011a2b/ITEM-Attachment-001-359c85834ad942dd8613b9357e6fb7a2.pdf",
+    "signal_tags": ["erp_rfp", "council_minutes"]
+  },
+  {
+    "town": "St. Cloud",
+    "state": "FL",
+    "source_url": "https://stcloudfl.gov/DocumentCenter/View/37022/12-12-24-Minutes-ADA",
+    "meeting_date": "2024-12-12",
+    "signal_tags": ["erp_advisory", "council_vote", "early_signal"]
+  }
+]
