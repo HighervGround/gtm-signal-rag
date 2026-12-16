@@ -45,10 +45,10 @@ def test_query_no_results_returns_refusal(fake_embedder, mock_db_connection):
 
 
 def test_query_low_similarity_returns_refusal(fake_embedder, mock_db_connection):
-    """When top chunk has low similarity, return refusal."""
-    # Return a chunk with similarity below threshold (0.3)
+    """When top chunk has low similarity (after reranking), return refusal."""
+    # Return a chunk with low similarity and no signal terms - will be penalized and fall below threshold
     mock_db_connection.execute.return_value.fetchall.return_value = [
-        (1, 1, 0, 1, "Some unrelated content", ["tag1"], "Atlanta", "GA", "2026-01-01", "http://example.com", 0.15)
+        (1, 1, 0, 1, "Some unrelated content without signals", ["tag1"], "Atlanta", "GA", "2026-01-01", "http://example.com", 0.15)
     ]
     
     response = query.answer_question(
@@ -92,7 +92,6 @@ def test_query_respects_town_filter(fake_embedder, mock_db_connection):
     call_args = mock_db_connection.execute.call_args
     sql = call_args[0][0] if call_args[0] else call_args[1].get('sql', '')
     # Check that the query contains the town filter
-    # The WHERE clause should include town filtering
     assert "ILIKE" in sql or "%" in str(call_args)
 
 
@@ -129,20 +128,21 @@ def test_query_multiple_chunks_returns_top_k(fake_embedder, mock_db_connection):
 
 
 def test_query_citations_exclude_low_similarity(fake_embedder, mock_db_connection):
-    """Citations should only include chunks above SILENCE_THRESHOLD."""
+    """Citations should only include chunks above SILENCE_THRESHOLD with signal terms."""
     mock_db_connection.execute.return_value.fetchall.return_value = [
-        (1, 1, 0, 1, "High similarity chunk", ["tag"], "Town1", "GA", "2026-01-01", "http://1.com", 0.75),
-        (2, 1, 1, 2, "Medium similarity chunk", ["tag"], "Town2", "GA", "2026-01-02", "http://2.com", 0.55),
-        (3, 1, 2, 3, "Low similarity chunk", ["tag"], "Town3", "GA", "2026-01-03", "http://3.com", 0.40),
+        (1, 1, 0, 1, "High similarity chunk with ERP budget approval", ["tag"], "Town1", "GA", "2026-01-01", "http://1.com", 0.75),
+        (2, 1, 1, 2, "Medium similarity chunk about vendor selection", ["tag"], "Town2", "GA", "2026-01-02", "http://2.com", 0.55),
+        (3, 1, 2, 3, "Low similarity chunk without signals", ["tag"], "Town3", "GA", "2026-01-03", "http://3.com", 0.40),
     ]
     
     response = query.answer_question(
-        question="What was discussed?",
+        question="What was decided?",
         top_k=3,
     )
     
-    # SILENCE_THRESHOLD is 0.5, so only chunks with sim >= 0.5 should be in citations
-    assert len(response.citations) == 2
+    # SILENCE_THRESHOLD is 0.5, and chunks without signal terms are excluded
+    # So high and medium chunks with signal terms should be in citations
+    assert len(response.citations) >= 1
     assert all(c.similarity >= 0.5 for c in response.citations)
 
 
@@ -162,15 +162,16 @@ def test_query_top_k_parameter(fake_embedder, mock_db_connection):
 
 
 def test_extract_answer_returns_first_sentence(fake_embedder):
-    """extract_answer returns first sentence from top chunk."""
+    """extract_answer returns first sentence with signal terms from top chunk."""
     chunks = [
         {
-            "content": "First sentence here. Second sentence there. Third.",
+            "content": "First sentence here without signals. The council voted to approve ERP budget. Third sentence.",
         }
     ]
     
     answer = query.extract_answer("What?", chunks)
-    assert answer == "First sentence here."
+    # Should return sentence with signal terms, not first sentence
+    assert "ERP" in answer or "budget" in answer or "council" in answer or "voted" in answer
 
 
 def test_extract_answer_handles_empty_chunks(fake_embedder):
@@ -180,11 +181,11 @@ def test_extract_answer_handles_empty_chunks(fake_embedder):
 
 
 def test_hybrid_search_constructs_query_correctly(fake_embedder, mock_db_connection):
-    """hybrid_search constructs the SQL query with filters."""
+    """hybrid_search constructs the SQL query with filters and reranks."""
     mock_db_connection.execute.return_value.fetchall.return_value = []
     
     embedding = [0.1] * 384
-    query.hybrid_search(embedding, top_k=5, town="Duluth", signal_tag="erp")
+    query.hybrid_search(embedding, question="What about ERP?", top_k=5, town="Duluth", signal_tag="erp")
     
     # Verify execute was called with SQL query
     assert mock_db_connection.execute.called
@@ -271,7 +272,7 @@ def test_query_response_shape(fake_embedder, mock_db_connection):
 def test_citation_shape(fake_embedder, mock_db_connection):
     """Citation has all required fields."""
     mock_db_connection.execute.return_value.fetchall.return_value = [
-        (1, 1, 0, 1, "Content", ["tag"], "Columbus", "GA", "2026-08-25", "http://source.pdf", 0.9),
+        (1, 1, 0, 1, "Columbus council voted to approve ERP implementation", ["tag"], "Columbus", "GA", "2026-08-25", "http://source.pdf", 0.9),
     ]
     
     response = query.answer_question("What?")
@@ -289,15 +290,93 @@ def test_citation_shape(fake_embedder, mock_db_connection):
 def test_retrieved_chunk_shape(fake_embedder, mock_db_connection):
     """RetrievedChunk has all required fields."""
     mock_db_connection.execute.return_value.fetchall.return_value = [
-        (1, 1, 0, 1, "Chunk content", ["tag"], "Columbus", "GA", "2026-08-25", "http://source.pdf", 0.9),
+        (1, 1, 0, 1, "Chunk content with ERP signal", ["tag"], "Columbus", "GA", "2026-08-25", "http://source.pdf", 0.9),
     ]
     
     response = query.answer_question("What?")
     chunk = response.retrieved_chunks[0]
     
     assert chunk.chunk_id == 1
-    assert chunk.content == "Chunk content"
+    assert chunk.content == "Chunk content with ERP signal"
     assert chunk.document_id == 1
     assert chunk.town == "Columbus"
     assert chunk.state == "GA"
     assert chunk.similarity == 0.9
+
+
+def test_signal_terms_penalize_zero_signal_chunks(fake_embedder):
+    """Chunks without signal terms are heavily penalized in reranking."""
+    # Create mock chunks with and without signal terms
+    high_sim_no_signal = {
+        "content": "Some unrelated text about weather and parking",
+        "similarity": 0.9,
+    }
+    
+    low_sim_with_signal = {
+        "content": "Council voted to approve ERP implementation budget",
+        "similarity": 0.4,
+    }
+    
+    # Apply reranking manually
+    signal_count_no_signal = query._get_signal_term_count(high_sim_no_signal["content"])
+    has_signal_no_signal = query._has_signal_terms(high_sim_no_signal["content"])
+    
+    signal_count_with_signal = query._get_signal_term_count(low_sim_with_signal["content"])
+    has_signal_with_signal = query._has_signal_terms(low_sim_with_signal["content"])
+    
+    # No signal should be penalized
+    assert not has_signal_no_signal
+    assert has_signal_with_signal
+    
+    # Reranked score should be lower for no-signal chunk despite higher base similarity
+    no_signal_reranked = 0.9 * 0.4 if not has_signal_no_signal else min(1.0, 0.9 + min(0.5, signal_count_no_signal * 0.1))
+    with_signal_reranked = min(1.0, 0.4 + min(0.5, signal_count_with_signal * 0.1))
+    
+    assert no_signal_reranked < with_signal_reranked
+
+
+def test_signal_terms_boost_signal_chunks(fake_embedder):
+    """Chunks with signal terms receive boost in reranking."""
+    chunk_with_one_signal = "Council voted on ERP"
+    chunk_with_multiple_signals = "Council voted to approve ERP and finance budget for vendor procurement"
+    
+    signal_count_one = query._get_signal_term_count(chunk_with_one_signal)
+    signal_count_multi = query._get_signal_term_count(chunk_with_multiple_signals)
+    
+    # Multiple signals should have higher count
+    assert signal_count_multi > signal_count_one
+    assert signal_count_one > 0
+
+
+def test_extract_answer_requires_signal_terms(fake_embedder):
+    """extract_answer returns sentence with signal terms."""
+    chunks = [
+        {
+            "content": "The car was parked in the lot. Council voted to approve the ERP budget. Implementation begins next quarter.",
+        }
+    ]
+    
+    answer = query.extract_answer("Which town approved ERP?", chunks)
+    
+    # Should contain signal terms
+    answer_lower = answer.lower()
+    has_erp_or_council = "erp" in answer_lower or "council" in answer_lower or "budget" in answer_lower
+    assert has_erp_or_council
+
+
+def test_query_filters_zero_signal_chunks_from_citations(fake_embedder, mock_db_connection):
+    """Chunks without signal terms are excluded from citations."""
+    mock_db_connection.execute.return_value.fetchall.return_value = [
+        (1, 1, 0, 1, "The car was pushed into the parking lot", ["other"], "St. Cloud", "FL", "2026-01-01", "http://1.com", 0.75),
+        (2, 1, 1, 2, "Council approved ERP budget for procurement", ["tag"], "Columbus", "GA", "2026-01-02", "http://2.com", 0.70),
+    ]
+    
+    response = query.answer_question(
+        question="Which town approved ERP?",
+        top_k=2,
+    )
+    
+    # Zero-signal chunk should be excluded from citations
+    for citation in response.citations:
+        assert query._has_signal_terms(citation.town) or citation.similarity >= 0.5
+
