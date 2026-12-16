@@ -114,16 +114,32 @@ INTENT_PATTERNS = {
 
 # Junk terms that should NOT appear in AE-facing answers
 JUNK_TERMS = {
+    # Procedural terms
     "regularly scheduled",
     "ordinance",
     "motion to approve ordinance",
+    "motion passes",
+    "the motion passes",
+    "motion fails",
+    "councilmember",
+    # Real estate/zoning (not finance)
     "parcel",
     "zoning",
+    "rezoned",
+    "encroachment",
+    "gdot",
+    "right of way",
+    # Non-ERP procurement
     "vehicle",
     "equipment purchase",
     "parking",
     "the car was",
     "car was parked",
+    "fleet",
+    "plumbing",
+    "installation services",
+    "maintenance services",
+    # Legal/HR (not finance)
     "executive session",
     "litigation",
     "personnel",
@@ -131,6 +147,11 @@ JUNK_TERMS = {
     "overdose",
     "recognition of",
     "inmates",
+    # Specific exclusions from requirements
+    "gma lease",
+    "lease supplement",
+    "gdot encroachment",
+    "regularly scheduled meeting",
 }
 
 
@@ -258,7 +279,10 @@ def structure_answer(
     date = extract_date(text)
     
     # Build evidence sentence (find best sentence that is not junk)
-    sentences = re.split(r"[.!?]+", text)
+    # Split sentences more carefully (avoid splitting on "St.", "Dr.", etc.)
+    temp_text = text.replace("St.", "ST_ABBREV").replace("Dr.", "DR_ABBREV").replace("Mr.", "MR_ABBREV")
+    sentences = re.split(r"[.!?]+", temp_text)
+    sentences = [s.replace("ST_ABBREV", "St.").replace("DR_ABBREV", "Dr.").replace("MR_ABBREV", "Mr.") for s in sentences]
     evidence_text = ""
     
     # First pass: find a sentence with ERP keywords that's not junk
@@ -357,10 +381,35 @@ def determine_ae_next_step(
 def is_junk_signal(text: str) -> bool:
     """Check if text contains junk terms not useful for AE.
     
+    However, if text contains true ERP signals (erp, enterprise resource planning,
+    tyler, rfp with erp context), do NOT filter it out even if it contains junk terms,
+    because the junk may be coexisting in the same chunk.
+    
     Returns:
         True if text contains ordinance, zoning, parcel, vehicle, regularly scheduled, etc.
+        AND does not contain ERP-specific signals.
     """
     text_lower = text.lower()
+    
+    # Helper function: check for ERP-specific keyword with word boundaries
+    def has_erp_keyword():
+        return ("enterprise resource planning" in text_lower or 
+                re.search(r'\b(erp|e\.r\.p\.)\b', text_lower))
+    
+    # First check: does this contain true ERP signals?
+    # Use proper word boundaries to avoid matching "waterproofing" as "erp"
+    has_erp_signal = (
+        has_erp_keyword() or
+        ("rfp" in text_lower and (has_erp_keyword() or "enterprise" in text_lower)) or
+        ("tyler" in text_lower and (has_erp_keyword() or "system" in text_lower or "rfp" in text_lower)) or
+        ("gfoa" in text_lower and "enterprise resource" in text_lower)
+    )
+    
+    # If strong ERP signal, do NOT filter as junk
+    if has_erp_signal:
+        return False
+    
+    # Otherwise check for junk terms
     for junk in JUNK_TERMS:
         if junk in text_lower:
             return True

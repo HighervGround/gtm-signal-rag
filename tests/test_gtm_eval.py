@@ -152,12 +152,21 @@ def test_5_junk_filtering():
         "City council met for regularly scheduled meeting.",
         "Parcel 123 rezoned to commercial.",
         "The car was parked in the lot.",
+        # Additional junk from requirements
+        "The motion passes with Councilmember Daniel and Councilmember Hall.",
+        "A GDOT encroachment permit has been obtained.",
+        "GMA Lease Supplement 181853 was approved.",
+        "Plumbing Installation and Maintenance Services contract.",
+        "Annual fleet maintenance and equipment purchase.",
     ]
     
     good_texts = [
         "City council approved ERP budget.",
         "Tyler contract signed for implementation.",
         "RFP issued for financial system.",
+        "St. Cloud approved $206,000 for ERP with GFOA advisory.",
+        "Garden City implemented Tyler ERP system.",
+        "Columbus issued ERP RFP 27-0008 for enterprise resource planning.",
     ]
     
     # Check junk detection
@@ -168,7 +177,7 @@ def test_5_junk_filtering():
     for text in good_texts:
         assert not is_junk_signal(text), f"False positive junk: {text}"
     
-    print("✓ Test 5 PASSED: Junk term filtering")
+    print("✓ Test 5 PASSED: Junk term filtering (including regression tests)")
 
 
 def test_6_multi_town_answer():

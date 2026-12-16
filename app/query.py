@@ -115,8 +115,23 @@ def answer_question(
     # Rerank by stage and intent
     chunks_with_scores = gtm.rank_by_stage_and_score(chunks_with_scores, intent)
     
-    # Filter out junk signals
-    clean_chunks = [c for c in chunks_with_scores if not gtm.is_junk_signal(c["content"])]
+    # Filter out junk signals and non-ERP signals
+    clean_chunks = []
+    for c in chunks_with_scores:
+        if gtm.is_junk_signal(c["content"]):
+            # print(f"DEBUG: Skipping junk chunk {c['chunk_id']}")
+            continue
+        # For question-based queries, prefer ERP-specific signals
+        content_lower = c["content"].lower()
+        has_erp = "enterprise resource planning" in content_lower or re.search(r'\b(erp|e\.r\.p\.)\b', content_lower)
+        has_tyler = "tyler" in content_lower
+        has_gfoa = "gfoa" in content_lower
+        is_erp_related = has_erp or (has_tyler and ("system" in content_lower or "rfp" in content_lower)) or (has_gfoa and "enterprise" in content_lower)
+        if is_erp_related or not clean_chunks:
+            # Include ERP-related chunks, or first non-junk chunk if no ERP found
+            # print(f"DEBUG: Adding chunk {c['chunk_id']} (is_erp_related={is_erp_related}, clean_chunks_empty={not clean_chunks})")
+            clean_chunks.append(c)
+    
     if not clean_chunks:
         clean_chunks = chunks_with_scores  # Fallback if all filtered
     
@@ -279,33 +294,47 @@ def hybrid_search(
         
         # Check for ERP-specific terms (must be prioritized over generic advisory/agreement)
         content_lower = result["content"].lower()
-        has_erp = "erp" in content_lower or "enterprise resource planning" in content_lower
+        has_erp = "enterprise resource planning" in content_lower or re.search(r'\b(erp|e\.r\.p\.)\b', content_lower)
+        has_tyler = "tyler" in content_lower
+        has_gfoa = "gfoa" in content_lower
+        is_erp_related = has_erp or (has_tyler and ("system" in content_lower or "rfp" in content_lower)) or (has_gfoa and "enterprise" in content_lower)
         
         # Reranking boost/penalty logic:
+        # - HEAVILY penalize junk chunks to effectively exclude them
         # - Add signal term count as percentage boost
         # - Heavily penalize chunks with no signal terms
-        # - HEAVILY penalize junk chunks to filter them out
+        # - PRIORITIZE true ERP-related chunks (erp, tyler, gfoa)
         # - Apply stage-based boost to help GTM reranking
-        # - PRIORITIZE ERP-specific chunks
         base_similarity = result["similarity"]
         
         if is_junk:
-            # Penalize junk chunks: reduce similarity by 95% (nearly exclude)
-            reranked = base_similarity * 0.05
+            # ZERO out junk chunks: reduce similarity by 99% (effectively exclude)
+            reranked = base_similarity * 0.001
         elif not has_signal:
-            # Penalize zero-signal chunks: reduce similarity by 60%
-            reranked = base_similarity * 0.4
+            # Penalize zero-signal chunks: reduce similarity by 90% (nearly exclude)
+            reranked = base_similarity * 0.1
+        elif not is_erp_related:
+            # Penalize non-ERP chunks even if they have generic signal terms
+            # (e.g., "agreement", "budget" in plumbing contract)
+            reranked = base_similarity * 0.5
         else:
-            # Boost for signal terms: +10% per term found (capped at +50%)
-            boost = min(0.5, signal_term_count * 0.1)
+            # Only ERP-related chunks with signal terms get boosted
+            # Boost for signal terms: +15% per term found (capped at +60%)
+            boost = min(0.6, signal_term_count * 0.15)
             # Additional boost for early stages (ADVISORY) to help intent-based queries
             stage_evidence = gtm.classify_stage(result["content"])
             if stage_evidence and stage_evidence.stage == gtm.Stage.ADVISORY:
-                boost += 0.2  # Extra +20% boost for advisory chunks
-            # HUGE boost for ERP-specific chunks: +0.3 (prioritizes true ERP over generic advisory)
+                boost += 0.25  # Extra +25% boost for advisory chunks
+            # HUGE boost for strong ERP signals: +0.4
             if has_erp:
-                boost += 0.3
-            reranked = base_similarity + boost  # Don't cap so differentiation persists
+                boost += 0.4
+            # Additional boost for Tyler
+            if has_tyler:
+                boost += 0.2
+            # Additional boost for GFOA
+            if has_gfoa:
+                boost += 0.15
+            reranked = base_similarity + boost
         
         result["reranked_similarity"] = reranked
     
@@ -409,34 +438,83 @@ def get_territory_brief():
         if not _has_signal_terms(content):
             continue
         
+        # Must have ERP-specific signal (erp, enterprise resource planning, tyler, gfoa)
+        content_lower = content.lower()
+        has_erp = "enterprise resource planning" in content_lower or re.search(r'\b(erp|e\.r\.p\.)\b', content_lower)
+        has_tyler = "tyler" in content_lower
+        has_gfoa = "gfoa" in content_lower
+        is_erp_related = has_erp or (has_tyler and ("system" in content_lower or "rfp" in content_lower)) or (has_gfoa and "enterprise" in content_lower)
+        if not is_erp_related:
+            continue
+        
         # Classify stage
         stage_evidence = gtm.classify_stage(content)
         stage = stage_evidence.stage if stage_evidence else gtm.Stage.ADVISORY
         
         # Score this candidate
-        signal_count = sum(1 for term in gtm.SIGNAL_TERMS if term in content.lower())
+        signal_count = sum(1 for term in gtm.SIGNAL_TERMS if term in content_lower)
         stage_score = stage.value * 10  # 10-50
         signal_score = min(30, signal_count * 2)
         
         # Boost for ERP-specific mentions (most important signal)
         erp_boost = 0
-        if "enterprise resource planning" in content.lower():
+        if "enterprise resource planning" in content_lower:
+            erp_boost = 25
+        elif "erp" in content_lower:
             erp_boost = 20
-        elif "erp" in content.lower():
-            erp_boost = 15
+        
+        # Boost for Tyler (key competitor)
+        if "tyler" in content_lower:
+            erp_boost += 15
+        
+        # Boost for GFOA (advisory)
+        if "gfoa" in content_lower:
+            erp_boost += 10
         
         total_score = stage_score + signal_score + erp_boost
         
         # Extract best sentence (with stage keywords)
-        sentences = re.split(r"[.!?]+", content)
+        # Split sentences more carefully (avoid splitting on "St.", "Dr.", etc.)
+        # Replace common abbreviations temporarily
+        temp_content = content.replace("St.", "ST_ABBREV").replace("Dr.", "DR_ABBREV").replace("Mr.", "MR_ABBREV")
+        sentences = re.split(r"[.!?]+", temp_content)
+        # Restore abbreviations
+        sentences = [s.replace("ST_ABBREV", "St.").replace("DR_ABBREV", "Dr.").replace("MR_ABBREV", "Mr.") for s in sentences]
+        
         signal_text = None
         
-        for s in sentences:
-            s = s.strip()
-            if s and _has_signal_terms(s) and len(s) > 10:
-                signal_text = s
+        # First pass: look for most specific ERP keywords (erp system, rfp, enterprise resource planning)
+        priority_keywords = ["enterprise resource planning", "erp system", "rfp no", "erp", "gfoa"]
+        for priority_kw in priority_keywords:
+            for s in sentences:
+                s = s.strip()
+                if s and len(s) > 10 and priority_kw in s.lower():
+                    signal_text = s
+                    break
+            if signal_text:
                 break
         
+        # Second pass: look for other ERP keywords
+        if not signal_text:
+            erp_keywords = ["tyler", "agreement", "vendor", "rfp", "implementation"]
+            for s in sentences:
+                s = s.strip()
+                if s and len(s) > 10:
+                    s_lower = s.lower()
+                    # Check if sentence has strong ERP signal
+                    if any(kw in s_lower for kw in erp_keywords):
+                        signal_text = s
+                        break
+        
+        # Fallback: any sentence with signal terms
+        if not signal_text:
+            for s in sentences:
+                s = s.strip()
+                if s and _has_signal_terms(s) and len(s) > 10:
+                    signal_text = s
+                    break
+        
+        # Fallback: first 200 chars
         if not signal_text:
             signal_text = content[:200]
         
