@@ -477,9 +477,11 @@ def get_territory_brief():
         # Split sentences more carefully (avoid splitting on "St.", "Dr.", etc.)
         # Replace common abbreviations temporarily
         temp_content = content.replace("St.", "ST_ABBREV").replace("Dr.", "DR_ABBREV").replace("Mr.", "MR_ABBREV")
+        temp_content = temp_content.replace("RFP No.", "RFP_NO_ABBREV").replace("RFB No.", "RFB_NO_ABBREV")
         sentences = re.split(r"[.!?]+", temp_content)
         # Restore abbreviations
-        sentences = [s.replace("ST_ABBREV", "St.").replace("DR_ABBREV", "Dr.").replace("MR_ABBREV", "Mr.") for s in sentences]
+        sentences = [s.replace("ST_ABBREV", "St.").replace("DR_ABBREV", "Dr.").replace("MR_ABBREV", "Mr.")
+                     .replace("RFP_NO_ABBREV", "RFP No.").replace("RFB_NO_ABBREV", "RFB No.") for s in sentences]
         
         signal_text = None
         
