@@ -208,16 +208,16 @@ curl http://localhost:8000/territory-brief
   {
     "town": "Columbus",
     "state": "GA",
-    "latest_signal": "regularly scheduled Council meetings for the month of November 2026.",
+    "latest_signal": "Enterprise Resource Planning (ERP) System - RFP No. 27-0008",
     "tags": ["erp_rfp", "council_minutes"],
     "meeting_date": "2026-08-25",
     "citation": {
       "town": "Columbus",
       "state": "GA",
       "meeting_date": "2026-08-25",
-      "page": 16,
+      "page": 13,
       "source_url": "https://mccmeetingspublic.blob.core.usgovcloudapi.net/columga-meet-71aa648697644fc1874e0e2f82011a2b/ITEM-Attachment-001-359c85834ad942dd8613b9357e6fb7a2.pdf",
-      "chunk_id": 28,
+      "chunk_id": "<chunk id>",
       "similarity": 1.0
     },
     "next_step": "Schedule discovery call for Columbus, GA ERP evaluation"
@@ -227,17 +227,25 @@ curl http://localhost:8000/territory-brief
 
 ---
 
+## Verified signals in the current corpus
+
+- **St. Cloud, FL (advisory, earliest):** council approved ERP advisory services (GFOA) up to $206,000, Dec 12, 2024. Pre-RFP.
+- **Columbus, GA (live RFP):** Enterprise Resource Planning (ERP) System, RFP No. 27-0008, council minutes Aug 25, 2026.
+- **Garden City, GA (vendor agreement):** Tyler Technologies agreement for financial/revenue management, Feb 3, 2025.
+
+Asking about a town that is not ingested (for example, Suwanee) returns an honest refusal instead of an answer from model memory.
+
 ## Corpus
 
-**Currently ingested:** 3 documents, 66 chunks
+**Currently ingested:** 3 documents (Columbus GA, Garden City GA, St. Cloud FL). Suwanee and Duluth are not ingested yet, so questions about them correctly refuse.
 
 | Territory | State | Document | Meeting Date | Status | Note |
 |-----------|-------|----------|--------------|--------|------|
 | Columbus | GA | Council Minutes (Aug 2026) | 2026-08-25 | ✓ Ingested | ERP RFP announced |
 | Garden City | GA | Council Minutes (Feb 2025) | 2025-02-03 | ✓ Ingested | Budget votes |
 | St. Cloud | FL | Council Minutes (Dec 2024) | 2024-12-12 | ✓ Ingested | Early-stage advisory |
-| Suwanee | GA | RFP Details | 2025-11-14 | ✗ Access Denied | HTTPS PDF, no public access |
-| Duluth | GA | RFP Details | 2025-01-01 | ✗ Access Denied | Gov portal, download requires auth |
+| Suwanee | GA | RFP Details | Proposals due 2025-11-14 | ✗ Not ingested | Georgia portal returned HTML/access denied |
+| Duluth | GA | RFP Details | — | ✗ Not ingested | Georgia portal returned HTML/access denied |
 
 **Limitation:** Suwanee and Duluth PDFs are hosted on Georgia's procurement portal with HTML access controls. The system logs the limitation and skips these during ingest.
 
@@ -309,7 +317,7 @@ Server listens on `http://localhost:8000`. Visit `/docs` for interactive API exp
 
 ```bash
 pytest
-# 35 tests covering ingest, query, endpoints, and DB health
+# Tests cover ingest, query ranking, GTM stage/intent, endpoints, and DB health
 ```
 
 ---
@@ -343,7 +351,6 @@ pytest
 
 ## Testing & Validation
 
-**Test Count:** 35 tests  
 **Coverage Areas:**
 - Document ingestion (PDF parsing, chunking, deduplication)
 - Embedding quality (cosine similarity scoring)
@@ -354,7 +361,6 @@ pytest
 **Run tests:**
 ```bash
 pytest -v
-# 35 passed in 0.42s
 ```
 
 **Evaluation Results:** See [docs/eval-results.md](./docs/eval-results.md)
@@ -369,7 +375,7 @@ pytest -v
 - [ ] `.env` DATABASE_URL set (Supabase)
 - [ ] `sql/001_init.sql` or `sql/002_bge_384.sql` run
 - [ ] `python -m scripts.ingest` completed
-- [ ] `pytest` passes (35/35)
+- [ ] `pytest` passes
 - [ ] `uvicorn app.main:app` starts without errors
 - [ ] `GET /health` returns 200
 - [ ] `GET /health/db` returns pgvector version
@@ -378,18 +384,18 @@ pytest -v
 
 ---
 
-## Hiring Context: What This Signals About Our Team
+## Hiring Context: What This Shows
 
-**Problem Definition:** We identified a blind spot in GTM intent data—local government ERP decisions happen in public PDFs, not in databases.
+**Problem Definition:** I identified a blind spot in GTM intent data—local government ERP decisions happen in public PDFs, not in databases.
 
 **Execution:**
 - Built RAG system with honest refusal (no hallucinations for AEs)
 - Used open-source embeddings (zero API cost, no vendor lock-in)
 - Extracted signals from PDFs with full citations (source URL, page number, meeting date)
 - Automated ingest with schema migration (sql/ folder)
-- 35 tests for retrieval quality, embedding, and API health
+- Tests for retrieval quality, GTM stage ranking, embedding, and API health, plus a six-question live eval gate (see docs/eval-results.md)
 
-**What Matters to Us:**
+**What Matters to Me:**
 1. **Honesty over hype:** AEs need false negatives over false positives
 2. **Sourceability:** Every answer includes source URL + page + date
 3. **Cost efficiency:** Local embeddings, Supabase free tier
@@ -411,6 +417,3 @@ For questions on deployment, evaluation, or architecture:
 
 ---
 
-## License
-
-[Include your license here]

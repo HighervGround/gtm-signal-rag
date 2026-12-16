@@ -40,18 +40,16 @@ GTM Layer Eval: 6 Tests
 
 ✓ Test 1 PASSED: Stage classification
 ✓ Test 2 PASSED: Intent detection
-✓ Test 3 PASSED: Structured answer
-  Town: St. Cloud
+✓ Test 3 PASSED: Structured answer (synthetic fixture, not a corpus claim)
+  Town: St. Cloud (fixture)
   Stage: VENDOR_AGREEMENT
-  Money: $250,000
-  Vendor: Tyler
+  Money: $250,000 (fixture)
+  Vendor: Tyler (fixture)
   Next Step: Schedule contract review, clarify implementation timeline
 ✓ Test 4 PASSED: Territory brief extraction & reranking
 ✓ Test 5 PASSED: Junk term filtering
 ✓ Test 6 PASSED: Multi-town aggregation (3 towns)
-  - Columbus, GA: Stage ADVISORY, Next: Schedule discovery call with Columbus decision makers
-  - Garden City, GA: Stage RFP, Next: Prepare response to Garden City RFP, ask timeline
-  - St. Cloud, FL: Stage RFP, Next: Provide RFP response timeline, ask about go-live target
+  (synthetic unit-test fixture towns, not live corpus stages; live corpus stages are in the gate below)
 ======================================================================
 Results: 6 passed, 0 failed
 ======================================================================
@@ -269,3 +267,16 @@ For each town in territory brief:
 - **St. Cloud (ADVISORY)**: "Engage finance/IT director before requirements lock" → Set meeting with CFO/CTO
 - **Columbus (RFP)**: "Ask RFP winner timeline, identify module gaps" → Follow up on vendor responses
 - **Garden City (BUDGET)**: "Monitor budget vote, prepare for approval" → Schedule pre-implementation kickoff
+
+## Live six-question gate (Dec 15, 2026, against the ingested corpus)
+
+Verified live after the deterministic ranking fix (commit `0a4a7bb`):
+
+1. Earliest in buying cycle: **St. Cloud, FL**, ERP advisory up to $206,000 (GFOA), Dec 12, 2024. PASS
+2. Council voted money for finance/ERP software: **St. Cloud** $206,000 advisory and **Garden City** Tyler Technologies agreement. PASS
+3. Live ERP RFP / Columbus next step: **Columbus, GA**, ERP System RFP No. 27-0008, with a specific AE next step. PASS
+4. Competitor in ingested documents: **Tyler Technologies, Garden City only** (Duluth not ingested, not claimed). PASS
+5. AE next step in St. Cloud: advisory-stage play around the GFOA engagement, not a cold product pitch. PASS
+6. What ERP is Suwanee replacing: **honest refusal**, Suwanee is not in the ingested corpus. PASS
+
+Territory brief shows the same three clean signals: Columbus ERP RFP 27-0008, Garden City Tyler agreement, St. Cloud GFOA advisory $206,000. No car, parcel, zoning, or "regularly scheduled meetings" rows.
