@@ -152,7 +152,20 @@ JUNK_TERMS = {
     "lease supplement",
     "gdot encroachment",
     "regularly scheduled meeting",
+    # Infrastructure works (not finance software)
+    "sewer",
+    "terra cotta",
+    "terracotta",
+    "wastewater",
 }
+
+# Terms that disqualify a sentence even when an ERP signal shares the chunk
+HARD_JUNK_TERMS = {"sewer", "terra cotta", "terracotta", "wastewater"}
+
+
+def has_hard_junk(text: str) -> bool:
+    text_lower = text.lower()
+    return any(term in text_lower for term in HARD_JUNK_TERMS)
 
 
 def classify_stage(text: str) -> Optional[StageEvidence]:
@@ -295,7 +308,7 @@ def structure_answer(
         for term,w in [("enterprise resource planning",30),("erp",25),("gfoa",25),("tyler",25),("rfp no",25),("advisory",15),("financial",10),("revenue management",15),("agreement",8),("budget",5)]:
             if term in xl: sc+=w
         if "$" in x: sc+=15
-        if is_junk_signal(x): sc-=100
+        if is_junk_signal(x) or has_hard_junk(x): sc-=100
         if len(x)<25: sc-=10
         if len(x)>350: sc-=10
         return sc

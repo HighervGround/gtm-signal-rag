@@ -481,7 +481,7 @@ def get_territory_brief():
         for priority_kw in priority_keywords:
             for s in sentences:
                 s = s.strip()
-                if s and len(s) > 10 and priority_kw in s.lower():
+                if s and len(s) > 10 and priority_kw in s.lower() and not gtm.has_hard_junk(s):
                     signal_text = s
                     break
             if signal_text:
@@ -495,7 +495,7 @@ def get_territory_brief():
                 if s and len(s) > 10:
                     s_lower = s.lower()
                     # Check if sentence has strong ERP signal
-                    if any(kw in s_lower for kw in erp_keywords):
+                    if any(kw in s_lower for kw in erp_keywords) and not gtm.has_hard_junk(s):
                         signal_text = s
                         break
         
@@ -503,7 +503,7 @@ def get_territory_brief():
         if not signal_text:
             for s in sentences:
                 s = s.strip()
-                if s and _has_signal_terms(s) and len(s) > 10:
+                if s and _has_signal_terms(s) and len(s) > 10 and not gtm.has_hard_junk(s):
                     signal_text = s
                     break
         
