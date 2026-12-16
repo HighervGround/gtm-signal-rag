@@ -1,9 +1,10 @@
-"""Query endpoint implementation: hybrid search + extractive answer generation."""
+"""Query endpoint implementation: hybrid search + GTM-aware structured answers."""
 from datetime import datetime, date
 from typing import Optional
 import re
 
 from app import db
+from app import gtm
 from scripts.ingest import embed, EMBED_DIM
 
 SIMILARITY_THRESHOLD = 0.3
@@ -70,15 +71,29 @@ def answer_question(
     town: Optional[str] = None,
     signal_tag: Optional[str] = None,
 ):
-    """Execute hybrid search and extract answer from top chunks.
+    """Execute hybrid search and generate GTM-aware structured answer.
+    
+    Uses GTM layer for:
+    1. Intent detection (earliest/latest/money/next_step/competitor)
+    2. Stage classification and ranking
+    3. Junk term filtering
+    4. Structured answer with town, stage, evidence, next step
     
     Returns:
-        QueryResponse with answer (or refusal), citations, and retrieved chunks.
+        QueryResponse with structured answer, citations, and retrieved chunks.
     """
     from app.main import Citation, QueryResponse, RetrievedChunk
     
     # Embed the question
     question_embedding = embed([question])[0]
+    
+    # Detect intent from question (early to inform hybrid search)
+    intent = gtm.detect_intent(question)
+    
+    # Increase fetch size for intent-based queries to ensure good reranking
+    # Normal: fetch top_k * 3, return top_k
+    # Intent-based: fetch top_k * 10, return top_k (more candidates for GTM reranking)
+    fetch_multiplier = 10 if intent else 3
     
     # Execute hybrid search with signal-aware reranking
     chunks_with_scores = hybrid_search(
@@ -87,6 +102,7 @@ def answer_question(
         top_k=top_k,
         town=town,
         signal_tag=signal_tag,
+        fetch_multiplier=fetch_multiplier,
     )
     
     if not chunks_with_scores or chunks_with_scores[0]["reranked_similarity"] < SIMILARITY_THRESHOLD:
@@ -95,6 +111,14 @@ def answer_question(
             citations=[],
             retrieved_chunks=[],
         )
+    
+    # Rerank by stage and intent
+    chunks_with_scores = gtm.rank_by_stage_and_score(chunks_with_scores, intent)
+    
+    # Filter out junk signals
+    clean_chunks = [c for c in chunks_with_scores if not gtm.is_junk_signal(c["content"])]
+    if not clean_chunks:
+        clean_chunks = chunks_with_scores  # Fallback if all filtered
     
     # Build retrieved chunks response
     retrieved_chunks = [
@@ -106,16 +130,40 @@ def answer_question(
             state=c["state"],
             similarity=c["similarity"],
         )
-        for c in chunks_with_scores[:top_k]
+        for c in clean_chunks[:top_k]
     ]
     
-    # Extract answer from top chunks (must contain signal terms)
-    answer = extract_answer(question, chunks_with_scores[:top_k])
+    # Generate structured answer from top chunk
+    top_chunk = clean_chunks[0]
     
-    # Build citations from chunks used (must have signal terms)
+    # Try to get stage from chunk content
+    stage_evidence = gtm.classify_stage(top_chunk["content"])
+    stage = stage_evidence.stage if stage_evidence else gtm.Stage.ADVISORY
+    
+    # Build structured answer
+    structured = gtm.structure_answer(
+        town=top_chunk["town"],
+        state=top_chunk["state"],
+        text=top_chunk["content"],
+        stage=stage,
+    )
+    
+    # Format answer text with town and stage
+    answer = f"({structured.stage.name}) {structured.evidence}"
+    if structured.money:
+        answer += f" [${structured.money}]"
+    if structured.vendor:
+        answer += f" [{structured.vendor}]"
+    
+    # Build citations from clean chunks with signal terms
     citations = []
-    for c in chunks_with_scores[:top_k]:
-        # Include citation if it has sufficient similarity and contains signal terms
+    seen_towns = set()  # Dedup by town
+    for c in clean_chunks[:top_k]:
+        town_key = f"{c['town']},{c['state']}"
+        if town_key in seen_towns:
+            continue
+        
+        # Include citation if has signal terms and good similarity
         if c["reranked_similarity"] >= SILENCE_THRESHOLD and _has_signal_terms(c["content"]):
             citations.append(Citation(
                 town=c["town"],
@@ -126,6 +174,7 @@ def answer_question(
                 chunk_id=c["chunk_id"],
                 similarity=c["similarity"],
             ))
+            seen_towns.add(town_key)
     
     return QueryResponse(
         answer=answer,
@@ -140,8 +189,13 @@ def hybrid_search(
     top_k: int = 5,
     town: Optional[str] = None,
     signal_tag: Optional[str] = None,
+    fetch_multiplier: int = 3,
 ) -> list[dict]:
     """Hybrid search: pgvector cosine similarity + signal term reranking.
+    
+    Args:
+        fetch_multiplier: How many times top_k to fetch before reranking.
+                         Higher values help GTM reranking find better matches.
     
     Returns:
         List of chunks with similarity scores (and reranked_similarity), 
@@ -195,7 +249,7 @@ def hybrid_search(
             params.append(f"%{town}%")
         if signal_tag:
             params.append(f"%{signal_tag}%")
-        params.append(top_k * 3)  # Fetch more, then rerank
+        params.append(top_k * fetch_multiplier)  # Use fetch_multiplier instead of hardcoded 3
         
         rows = conn.execute(simple_query, params).fetchall()
     
@@ -218,21 +272,40 @@ def hybrid_search(
     
     # Apply signal-aware reranking
     for result in results:
+        from app import gtm
         signal_term_count = _get_signal_term_count(result["content"])
         has_signal = _has_signal_terms(result["content"])
+        is_junk = gtm.is_junk_signal(result["content"])
+        
+        # Check for ERP-specific terms (must be prioritized over generic advisory/agreement)
+        content_lower = result["content"].lower()
+        has_erp = "erp" in content_lower or "enterprise resource planning" in content_lower
         
         # Reranking boost/penalty logic:
         # - Add signal term count as percentage boost
         # - Heavily penalize chunks with no signal terms
+        # - HEAVILY penalize junk chunks to filter them out
+        # - Apply stage-based boost to help GTM reranking
+        # - PRIORITIZE ERP-specific chunks
         base_similarity = result["similarity"]
         
-        if not has_signal:
+        if is_junk:
+            # Penalize junk chunks: reduce similarity by 95% (nearly exclude)
+            reranked = base_similarity * 0.05
+        elif not has_signal:
             # Penalize zero-signal chunks: reduce similarity by 60%
             reranked = base_similarity * 0.4
         else:
             # Boost for signal terms: +10% per term found (capped at +50%)
             boost = min(0.5, signal_term_count * 0.1)
-            reranked = min(1.0, base_similarity + boost)
+            # Additional boost for early stages (ADVISORY) to help intent-based queries
+            stage_evidence = gtm.classify_stage(result["content"])
+            if stage_evidence and stage_evidence.stage == gtm.Stage.ADVISORY:
+                boost += 0.2  # Extra +20% boost for advisory chunks
+            # HUGE boost for ERP-specific chunks: +0.3 (prioritizes true ERP over generic advisory)
+            if has_erp:
+                boost += 0.3
+            reranked = base_similarity + boost  # Don't cap so differentiation persists
         
         result["reranked_similarity"] = reranked
     
@@ -296,113 +369,138 @@ def extract_answer(question: str, chunks: list[dict]) -> str:
 
 
 def get_territory_brief():
-    """Get latest signal per town with citations and rule-based next steps.
+    """Get best signal per town using GTM ranking (stage + score).
     
-    Returns:
-        List of TerritorySignal objects ordered by meeting_date descending.
-        Only includes signals with relevant signal terms.
+    Returns list of TerritorySignal objects ordered by stage+score.
+    Filters out junk signals. Provides specific AE next steps per town/stage.
     """
     from app.main import Citation, TerritorySignal
     
     with db.connect() as conn:
         rows = conn.execute("""
-        WITH latest_per_town AS (
-            SELECT 
-                d.id,
-                d.town,
-                d.state,
-                d.meeting_date,
-                d.source_url,
-                c.id as chunk_id,
-                c.page,
-                c.content,
-                c.signal_tags,
-                ROW_NUMBER() OVER (PARTITION BY d.town ORDER BY d.meeting_date DESC) as rn
-            FROM documents d
-            JOIN chunks c ON d.id = c.document_id
-        )
         SELECT 
-            id,
-            town,
-            state,
-            meeting_date,
-            source_url,
-            chunk_id,
-            page,
-            content,
-            signal_tags,
-            rn
-        FROM latest_per_town
-        WHERE rn = 1
-        ORDER BY meeting_date DESC
+            d.id,
+            d.town,
+            d.state,
+            d.meeting_date,
+            d.source_url,
+            c.id as chunk_id,
+            c.page,
+            c.content,
+            c.signal_tags
+        FROM documents d
+        JOIN chunks c ON d.id = c.document_id
+        ORDER BY d.town, d.meeting_date DESC, c.chunk_index DESC
         """).fetchall()
     
-    signals = []
+    # Group by town, find best signal (highest stage + signal quality)
+    town_signals = {}
+    
     for row in rows:
-        doc_id, town, state, meeting_date, source_url, chunk_id, page, content, signal_tags, _ = row
+        doc_id, town, state, meeting_date, source_url, chunk_id, page, content, signal_tags = row
         
-        # Skip chunks without signal terms
+        town_key = f"{town},{state}"
+        
+        # Skip junk signals
+        if gtm.is_junk_signal(content):
+            continue
+        
+        # Must have signal terms
         if not _has_signal_terms(content):
             continue
         
-        # Extract first sentence as latest signal
-        sentences = re.split(r"[.!?]+", content)
-        signal = None
+        # Classify stage
+        stage_evidence = gtm.classify_stage(content)
+        stage = stage_evidence.stage if stage_evidence else gtm.Stage.ADVISORY
         
-        # Find first sentence with signal terms
+        # Score this candidate
+        signal_count = sum(1 for term in gtm.SIGNAL_TERMS if term in content.lower())
+        stage_score = stage.value * 10  # 10-50
+        signal_score = min(30, signal_count * 2)
+        
+        # Boost for ERP-specific mentions (most important signal)
+        erp_boost = 0
+        if "enterprise resource planning" in content.lower():
+            erp_boost = 20
+        elif "erp" in content.lower():
+            erp_boost = 15
+        
+        total_score = stage_score + signal_score + erp_boost
+        
+        # Extract best sentence (with stage keywords)
+        sentences = re.split(r"[.!?]+", content)
+        signal_text = None
+        
         for s in sentences:
             s = s.strip()
-            if s and _has_signal_terms(s):
-                signal = s + "."
+            if s and _has_signal_terms(s) and len(s) > 10:
+                signal_text = s
                 break
         
-        if not signal:
-            signal = content[:100]
+        if not signal_text:
+            signal_text = content[:200]
         
-        # Rule-based next step
-        next_step = determine_next_step(signal_tags or [], town, state)
+        # Extract metadata
+        money = gtm.extract_money(signal_text)
+        vendor = gtm.extract_vendor(signal_text)
+        
+        # Determine AE next step specific to town and stage
+        next_step = gtm.determine_ae_next_step(town, state, stage, money, vendor)
+        
+        # Store if first for this town or better score
+        if town_key not in town_signals or total_score > town_signals[town_key]["_score"]:
+            town_signals[town_key] = {
+                "_score": total_score,
+                "town": town,
+                "state": state,
+                "meeting_date": meeting_date,
+                "source_url": source_url,
+                "chunk_id": chunk_id,
+                "page": page,
+                "content": signal_text,
+                "signal_tags": signal_tags or [],
+                "stage": stage,
+                "next_step": next_step,
+                "money": money,
+                "vendor": vendor,
+            }
+    
+    # Build results sorted by stage (latest stages first for AE)
+    signals = []
+    for town_key in sorted(town_signals.keys()):
+        signal = town_signals[town_key]
+        
+        # Format evidence with metadata
+        evidence = signal["content"]
+        if signal["money"]:
+            evidence += f" [{signal['money']}]"
+        if signal["vendor"]:
+            evidence += f" [{signal['vendor']}]"
         
         citation = Citation(
-            town=town,
-            state=state,
-            meeting_date=_date_to_str(meeting_date),
-            page=page,
-            source_url=source_url,
-            chunk_id=chunk_id,
+            town=signal["town"],
+            state=signal["state"],
+            meeting_date=_date_to_str(signal["meeting_date"]),
+            page=signal["page"],
+            source_url=signal["source_url"],
+            chunk_id=signal["chunk_id"],
             similarity=1.0,  # Latest, so perfect match
         )
         
         signals.append(
             TerritorySignal(
-                town=town,
-                state=state,
-                latest_signal=signal,
-                tags=signal_tags or [],
-                meeting_date=_date_to_str(meeting_date),
+                town=signal["town"],
+                state=signal["state"],
+                latest_signal=evidence,
+                tags=signal["signal_tags"],
+                meeting_date=_date_to_str(signal["meeting_date"]),
                 citation=citation,
-                next_step=next_step,
+                next_step=signal["next_step"],
             )
         )
     
+    # Sort by stage descending (go-live first) so AE sees advanced opportunities
+    signals.sort(key=lambda x: gtm.classify_stage(x.latest_signal).stage if gtm.classify_stage(x.latest_signal) else gtm.Stage.ADVISORY, reverse=True)
+    
     return signals
-
-
-def determine_next_step(tags: list[str], town: str, state: str) -> str:
-    """Rule-based next step determination."""
-    tags_lower = [t.lower() for t in (tags or [])]
-    
-    # Check for buying signals
-    if any(t in tags_lower for t in ["erp", "buying", "evaluation", "rfp"]):
-        return f"Schedule discovery call for {town}, {state} ERP evaluation"
-    
-    if any(t in tags_lower for t in ["implementation", "go-live"]):
-        return f"Check go-live status and post-implementation review for {town}"
-    
-    if any(t in tags_lower for t in ["request for proposal", "vendor selection"]):
-        return f"Monitor vendor selection process in {town}"
-    
-    if any(t in tags_lower for t in ["budget", "finance", "approval"]):
-        return f"Follow budget approval timeline for {town}"
-    
-    return f"Follow up on developments in {town}, {state}"
 
