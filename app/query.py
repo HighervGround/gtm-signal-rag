@@ -148,28 +148,20 @@ def answer_question(
         for c in clean_chunks[:top_k]
     ]
     
-    # Generate structured answer from top chunk
-    top_chunk = clean_chunks[0]
-    
-    # Try to get stage from chunk content
-    stage_evidence = gtm.classify_stage(top_chunk["content"])
-    stage = stage_evidence.stage if stage_evidence else gtm.Stage.ADVISORY
-    
-    # Build structured answer
-    structured = gtm.structure_answer(
-        town=top_chunk["town"],
-        state=top_chunk["state"],
-        text=top_chunk["content"],
-        stage=stage,
-    )
-    
-    # Format answer text with town and stage
-    answer = f"({structured.stage.name}) {structured.evidence}"
-    if structured.money:
-        answer += f" [${structured.money}]"
-    if structured.vendor:
-        answer += f" [{structured.vendor}]"
-    
+    # Multi-town for money/earliest, else top
+    selected=[]
+    seen=set()
+    for c in clean_chunks:
+        if c["town"] in seen: continue
+        seen.add(c["town"]); selected.append(c)
+        if intent not in (gtm.Intent.MONEY,gtm.Intent.EARLIEST) or len(selected)>=3: break
+    parts=[]
+    for c in selected:
+        ev=gtm.classify_stage(c["content"]); stage=ev.stage if ev else gtm.Stage.ADVISORY
+        st=gtm.structure_answer(c["town"],c["state"],c["content"],stage)
+        label=stage.name.replace("_"," ").title()
+        parts.append(f"{c['town']}, {c['state']} ({label}): {st.evidence}. Next: {st.next_step}.")
+    answer=" ".join(parts)
     # Build citations from clean chunks with signal terms
     citations = []
     seen_towns = set()  # Dedup by town
@@ -179,7 +171,7 @@ def answer_question(
             continue
         
         # Include citation if has signal terms and good similarity
-        if c["reranked_similarity"] >= SILENCE_THRESHOLD and _has_signal_terms(c["content"]):
+        if c["reranked_similarity"] >= 0.3 and _has_signal_terms(c["content"]):
             citations.append(Citation(
                 town=c["town"],
                 state=c["state"],
@@ -341,8 +333,7 @@ def hybrid_search(
     # Sort by reranked similarity
     results.sort(key=lambda x: x["reranked_similarity"], reverse=True)
     
-    # Return top_k after reranking
-    return results[:top_k]
+    return results
 
 
 def extract_answer(question: str, chunks: list[dict]) -> str:

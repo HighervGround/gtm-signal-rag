@@ -165,11 +165,16 @@ def classify_stage(text: str) -> Optional[StageEvidence]:
     text_lower = text.lower()
     stage_scores = {}
     
+    weights={Stage.ADVISORY:3,Stage.RFP:3,Stage.BUDGET_VOTE:1,Stage.VENDOR_AGREEMENT:2,Stage.GO_LIVE:2}
     for stage, keywords in STAGE_KEYWORDS.items():
         matches = 0
         for keyword in keywords:
             if keyword in text_lower:
-                matches += keyword.count(keyword)  # Count occurrences
+                matches += weights[stage] * (2 if len(keyword)>8 else 1)
+        # Specific phrases dominate generic council language
+        if stage==Stage.ADVISORY and ("gfoa" in text_lower or "erp advisory" in text_lower or "advisory services" in text_lower): matches+=20
+        if stage==Stage.RFP and ("rfp no" in text_lower or "enterprise resource planning" in text_lower): matches+=20
+        if stage==Stage.VENDOR_AGREEMENT and "tyler" in text_lower and "agreement" in text_lower: matches+=20
         if matches > 0:
             stage_scores[stage] = matches
     
@@ -280,40 +285,25 @@ def structure_answer(
     
     # Build evidence sentence (find best sentence that is not junk)
     # Split sentences more carefully (avoid splitting on "St.", "Dr.", etc.)
-    temp_text = text.replace("St.", "ST_ABBREV").replace("Dr.", "DR_ABBREV").replace("Mr.", "MR_ABBREV")
+    temp_text = text.replace("RFP No.", "RFP_NO_ABBREV").replace("St.", "ST_ABBREV").replace("Dr.", "DR_ABBREV").replace("Mr.", "MR_ABBREV")
     sentences = re.split(r"[.!?]+", temp_text)
-    sentences = [s.replace("ST_ABBREV", "St.").replace("DR_ABBREV", "Dr.").replace("MR_ABBREV", "Mr.") for s in sentences]
+    sentences = [s.replace("RFP_NO_ABBREV", "RFP No.").replace("ST_ABBREV", "St.").replace("DR_ABBREV", "Dr.").replace("MR_ABBREV", "Mr.") for s in sentences]
     evidence_text = ""
     
-    # First pass: find a sentence with ERP keywords that's not junk
-    for s in sentences:
-        s = s.strip()
-        if s and len(s) > 10:
-            # Check if it has ERP keywords AND is not junk
-            has_erp = any(term in s.lower() for term in ["erp", "enterprise resource", "system", "rfp", "proposal", "vendor", "implementation"])
-            if has_erp and not is_junk_signal(s):
-                evidence_text = s
-                break
-    
-    # Second pass: take first non-junk sentence if no ERP sentence found
+    def score_sentence(x):
+        xl=x.lower(); sc=0
+        for term,w in [("enterprise resource planning",30),("erp",25),("gfoa",25),("tyler",25),("rfp no",25),("advisory",15),("financial",10),("revenue management",15),("agreement",8),("budget",5)]:
+            if term in xl: sc+=w
+        if "$" in x: sc+=15
+        if is_junk_signal(x): sc-=100
+        if len(x)<25: sc-=10
+        if len(x)>350: sc-=10
+        return sc
+    cands=[x.strip() for x in sentences if len(x.strip())>10]
+    if cands:
+        evidence_text=max(cands,key=score_sentence)
     if not evidence_text:
-        for s in sentences:
-            s = s.strip()
-            if s and len(s) > 10 and not is_junk_signal(s):
-                evidence_text = s
-                break
-    
-    # Fallback: take first sentence or truncate text
-    if not evidence_text:
-        for s in sentences:
-            s = s.strip()
-            if s and len(s) > 10:
-                evidence_text = s
-                break
-    
-    if not evidence_text:
-        evidence_text = text[:200]
-    
+        evidence_text=text[:200]
     # Determine AE next step based on town, stage, and context
     next_step = determine_ae_next_step(town, state, stage, money, vendor)
     
@@ -428,35 +418,17 @@ def rank_by_stage_and_score(
     Returns:
         Reranked list of chunks.
     """
-    def stage_priority_score(chunk: str, intent: Optional[Intent]) -> float:
-        """Calculate priority score for stage."""
-        evidence = classify_stage(chunk)
-        if not evidence:
-            return 0.0
-        
-        stage = evidence.stage
-        
-        if intent == Intent.EARLIEST:
-            # Prioritize early stages (advisory first)
-            return 5 - stage  # Advisory=4, RFP=3, Budget=2, etc.
-        elif intent == Intent.LATEST:
-            # Prioritize late stages (go-live first)
-            return stage
-        else:
-            # Neutral: balance
-            return 3 - abs(3 - stage)
-    
-    # Score each chunk
-    for chunk in chunks:
-        stage_score = stage_priority_score(chunk.get("content", ""), intent)
-        chunk["stage_priority_score"] = stage_score
-    
-    # Sort by: stage priority, then reranked similarity
-    chunks.sort(
-        key=lambda x: (
-            -x.get("stage_priority_score", 0),
-            -x.get("reranked_similarity", 0),
-        )
-    )
-    
+    def total(chunk):
+        content=chunk.get("content",""); ev=classify_stage(content); stage=ev.stage if ev else Stage.ADVISORY
+        rel=chunk.get("reranked_similarity",chunk.get("similarity",0))
+        xl=content.lower(); bonus=0
+        if intent==Intent.EARLIEST: bonus=(5-stage)*0.5
+        elif intent==Intent.LATEST: bonus=stage*0.2
+        elif intent==Intent.MONEY: bonus=(0.6 if "$" in content else 0)+(0.3 if stage in (Stage.BUDGET_VOTE,Stage.VENDOR_AGREEMENT,Stage.ADVISORY) else 0)
+        elif intent==Intent.COMPETITOR: bonus=1.0 if "tyler" in xl else 0
+        else: bonus=0
+        if is_junk_signal(content): bonus-=10
+        return rel+bonus
+    for chunk in chunks: chunk["stage_priority_score"]=total(chunk)
+    chunks.sort(key=lambda x:-x.get("stage_priority_score",0))
     return chunks
