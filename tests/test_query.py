@@ -391,3 +391,16 @@ def test_query_filters_zero_signal_chunks_from_citations(fake_embedder, mock_db_
     for citation in response.citations:
         assert query._has_signal_terms(citation.town) or citation.similarity >= 0.5
 
+
+
+def test_like_pattern_escapes_wildcards():
+    assert query._like_pattern("Columbus") == "%Columbus%"
+    assert query._like_pattern("100%_x") == "%100\\%\\_x%"
+
+
+def test_town_filter_wildcard_is_literal(fake_embedder, mock_db_connection):
+    """A '%' town filter must not match every town."""
+    mock_db_connection.execute.return_value.fetchall.return_value = []
+    query.answer_question(question="ERP?", town="%")
+    params = mock_db_connection.execute.call_args[0][1]
+    assert params[0] == "%\\%%"

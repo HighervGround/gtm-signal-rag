@@ -1,7 +1,7 @@
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 from typing import Optional
 from pathlib import Path
 
@@ -44,10 +44,17 @@ class TerritorySignal(BaseModel):
 
 
 class QueryRequest(BaseModel):
-    question: str
+    question: str = Field(min_length=1, max_length=2000)
     top_k: int = Field(default=5, ge=1, le=100)
     town: Optional[str] = None
     signal_tag: Optional[str] = None
+
+    @field_validator("question")
+    @classmethod
+    def question_not_blank(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("question must not be blank")
+        return v.strip()
 
 
 app = FastAPI(title="gtm-signal-rag")
@@ -90,7 +97,7 @@ def query_endpoint(req: QueryRequest):
             signal_tag=req.signal_tag,
         )
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=f"internal error: {type(e).__name__}")
 
 
 @app.get("/territory-brief", response_model=list[TerritorySignal])
@@ -99,4 +106,4 @@ def territory_brief():
     try:
         return query.get_territory_brief()
     except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
+        raise HTTPException(status_code=500, detail=f"internal error: {type(e).__name__}")

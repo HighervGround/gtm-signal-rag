@@ -139,3 +139,28 @@ def test_territory_brief_endpoint(client, monkeypatch):
     assert "meeting_date" in signal
     assert "citation" in signal
     assert "next_step" in signal
+
+
+@pytest.mark.parametrize("payload", [
+    {"question": ""},
+    {"question": "   "},
+    {"question": "x" * 2001},
+    {"question": "ok", "top_k": 0},
+    {"question": "ok", "top_k": 101},
+    {},
+])
+def test_query_rejects_invalid_input(client, monkeypatch, payload):
+    """Invalid requests are rejected with 422 before touching embeddings or the DB."""
+    def boom(**kwargs):
+        raise AssertionError("answer_question must not be called")
+    monkeypatch.setattr("app.query.answer_question", boom)
+    assert client.post("/query", json=payload).status_code == 422
+
+
+def test_query_error_does_not_leak_exception_text(client, monkeypatch):
+    def fail(**kwargs):
+        raise RuntimeError("postgresql://user:secret@host/db")
+    monkeypatch.setattr("app.query.answer_question", fail)
+    r = client.post("/query", json={"question": "ERP?"})
+    assert r.status_code == 500
+    assert "secret" not in r.text

@@ -27,6 +27,12 @@ REQUIRED_SIGNAL_TERMS = {
 }
 
 
+def _like_pattern(value: str) -> str:
+    """Escape LIKE wildcards so user filters match literally (substring match)."""
+    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+    return f"%{escaped}%"
+
+
 def _date_to_str(d) -> str:
     """Convert date object to ISO string."""
     if isinstance(d, date):
@@ -215,11 +221,11 @@ def hybrid_search(
         
         if town:
             where_clauses.append("d.town ILIKE %s")
-            params.append(f"%{town}%")
+            params.append(_like_pattern(town))
         
         if signal_tag:
             where_clauses.append("c.signal_tags::text ILIKE %s")
-            params.append(f"%{signal_tag}%")
+            params.append(_like_pattern(signal_tag))
         
         where_sql = " AND ".join(where_clauses)
         
@@ -253,9 +259,9 @@ def hybrid_search(
         # Reset params and rebuild for simple query
         params = []
         if town:
-            params.append(f"%{town}%")
+            params.append(_like_pattern(town))
         if signal_tag:
-            params.append(f"%{signal_tag}%")
+            params.append(_like_pattern(signal_tag))
         params.append(top_k * fetch_multiplier)  # Use fetch_multiplier instead of hardcoded 3
         
         rows = conn.execute(simple_query, params).fetchall()
