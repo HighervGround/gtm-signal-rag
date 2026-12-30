@@ -1,0 +1,13 @@
+[
+  {"id": "earliest-cycle", "question": "Which town is earliest in buying cycle", "expect": "answer", "town": "St. Cloud", "stage": "Advisory"},
+  {"id": "money-finance", "question": "Where did council vote money for finance software", "expect": "answer", "towns_any": ["St. Cloud", "Garden City"], "contains_any": ["$206,000", "Tyler"]},
+  {"id": "columbus-next", "question": "What should AE do next in Columbus", "expect": "answer", "town": "Columbus", "stage": "Rfp"},
+  {"id": "columbus-rfp", "question": "Is there a live ERP RFP?", "expect": "answer", "town": "Columbus", "contains_any": ["RFP", "Enterprise Resource Planning"]},
+  {"id": "tyler-competitor", "question": "Which town already has Tyler Technologies?", "expect": "answer", "town": "Garden City", "contains_any": ["Tyler"]},
+  {"id": "stcloud-gfoa", "question": "What ERP advisory work did St. Cloud approve?", "expect": "answer", "town": "St. Cloud", "contains_any": ["GFOA", "advisory", "$206,000"]},
+  {"id": "filter-town", "question": "ERP signal", "town_filter": "Garden City", "expect": "answer", "town": "Garden City"},
+  {"id": "refuse-suwanee", "question": "What is Suwanee replacing", "expect": "refuse"},
+  {"id": "refuse-duluth", "question": "What ERP vendor did Duluth select?", "expect": "refuse"},
+  {"id": "refuse-offtopic", "question": "What is the capital of France?", "expect": "refuse"},
+  {"id": "refuse-filter-missing-town", "question": "ERP RFP", "town_filter": "Atlantis", "expect": "refuse"}
+]

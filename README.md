@@ -100,14 +100,14 @@ Questions with a detected intent (earliest, latest, money, next step, competitor
 
 ## Tests
 
-`pytest -q` runs 57 tests, all offline with a mocked database and embedder:
+`pytest -q` runs 62 tests, all offline with a mocked database and embedder:
 
 - ingest: chunking with page numbers, manifest loading, HTML/access-denied rejection, 384-dim embeddings
 - query: refusal paths, filters, top_k, reranking, citation filtering, LIKE-wildcard escaping
 - GTM rules: stage classification, intent detection, junk filtering, structured answers (`tests/test_gtm_eval.py`, synthetic fixtures)
 - API: response shapes, input validation (422), error responses do not leak exception text
 
-**What is not automated:** retrieval quality against the real corpus. The six-question run in [docs/eval-results.md](./docs/eval-results.md) was a manual run against the live database, not part of `pytest`.
+**Retrieval eval (needs a populated DB, not part of `pytest`):** `evals/questions.json` holds 11 labeled questions (7 answerable, 4 that should refuse). Run `python -m evals.run_eval` to get refusal accuracy plus town, stage and content hits. The scoring logic is unit-tested offline; no results are committed yet because they must come from a live run. The eval set is small and written by the author, so treat it as a regression check, not a benchmark. Earlier manual run: [docs/eval-results.md](./docs/eval-results.md).
 
 ## Design decisions and trade-offs
 
