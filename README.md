@@ -1,6 +1,56 @@
 # GTM Signal RAG: ERP Signal Intelligence from Public Council Documents
 
-**A fastapi+pgvector hybrid search system that surfaces Enterprise Resource Planning (ERP) buying signals in publicly available town council minutes.**
+**A FastAPI + pgvector semantic search system that surfaces Enterprise Resource Planning (ERP) buying signals in publicly available town council minutes, with citations and honest refusal.**
+
+Intent databases do not index council PDFs. This does: it ingests public meeting minutes, retrieves the ERP signal, classifies where the town sits in the buying cycle, and hands an AE a cited next step instead of a guess.
+
+## What this proves
+
+- **Retrieval with receipts:** every answer cites town, meeting date, page, and source PDF.
+- **Honest refusal:** out-of-corpus questions return no evidence instead of a fabricated answer.
+- **GTM judgment in code:** a five-stage buying-cycle classifier (advisory, RFP, budget vote, vendor agreement, go-live), intent detection (earliest, latest, money, next step, competitor), junk filtering for zoning/sewer/ordinance noise, and stage-specific AE next steps.
+- **Tested:** 48 passed (`pytest -q`), including a six-question live eval gate against the ingested corpus. See [docs/eval-results.md](./docs/eval-results.md).
+
+**Corpus, plainly:** 3 documents ingested (Columbus GA, Garden City GA, St. Cloud FL). Suwanee and Duluth are not ingested yet, so questions about them correctly refuse. Sample output: [docs/sample-territory-brief.md](./docs/sample-territory-brief.md).
+
+## Sample output
+
+`GET /territory-brief` on the current corpus:
+
+| Town | Stage | Signal | Date | AE next step |
+|---|---|---|---|---|
+| St. Cloud, FL | Advisory (pre-RFP) | ERP advisory agreement up to $206,000 (GFOA consulting) | 2024-12-12 | Engage finance/IT early, learn the advisory timeline before an RFP locks scope |
+| Columbus, GA | Live RFP | Enterprise Resource Planning (ERP) System, RFP No. 27-0008 | 2026-08-25 | Ask who won / where selection stands, implementation timing, and module gaps |
+| Garden City, GA | Vendor agreement | Tyler Technologies agreement for financial/revenue management | 2025-02-03 | Land-and-expand / displacement timing around the Tyler agreement |
+
+Ask "What is Suwanee replacing?" and it refuses: Suwanee is not in the corpus. That refusal is the feature.
+
+## How it works
+
+```mermaid
+flowchart LR
+    A[Council minute PDFs] --> B[Ingest: parse, chunk, embed locally<br/>FastEmbed bge-small, 384-dim]
+    B --> C[(Supabase Postgres<br/>pgvector cosine)]
+    D[AE question] --> E[POST /query]
+    E --> C
+    C --> F[Signal-term reranking<br/>ERP/Tyler/GFOA boosts, junk penalties]
+    F --> G[Stage + intent classification<br/>app/gtm.py]
+    G --> H[Cited extractive answer<br/>+ AE next step, or honest refusal]
+```
+
+Retrieval is pgvector cosine similarity. Ranking adds deterministic signal-term reranking in Python plus town/signal_tag filters. There is no BM25 or full-text index, and no LLM generation: answers are extracted sentences, so citations cannot be fabricated.
+
+## Quickstart
+
+```bash
+git clone https://github.com/HighervGround/gtm-signal-rag.git
+cd gtm-signal-rag
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+pytest -q   # 48 passed, no database needed
+```
+
+Full run (database, ingest, server) is in [Setup & Running](#setup--running) below. It needs a Supabase/Postgres `DATABASE_URL` with pgvector.
 
 ## The Problem We're Solving
 
@@ -27,7 +77,7 @@ This project **retrieves those signals with citations**—no hallucinations, no 
 │                                                               │
 │  GET  /health                 ← Liveness check               │
 │  GET  /health/db              ← DB + pgvector connectivity   │
-│  POST /query                  ← Hybrid search + citations     │
+│  POST /query                  ← Semantic search + reranking     │
 │  GET  /territory-brief        ← Latest signal per town       │
 └─────────────────────────────────────────────────────────────┘
             │
@@ -48,9 +98,9 @@ This project **retrieves those signals with citations**—no hallucinations, no 
 └─────────────────────────────────────────────────────────────┘
 ```
 
-**Search Strategy:** Hybrid retrieval
+**Search Strategy:** Semantic retrieval with signal-term reranking
 1. **Semantic (pgvector cosine similarity):** Catch intent paraphrases ("ERP modernization" ≈ "enterprise system replacement")
-2. **Keyword filtering:** Territory and signal_tag WHERE clauses
+2. **Territory/tag filtering plus Python signal-term reranking:** town and signal_tag WHERE clauses, ERP/Tyler/GFOA boosts, junk penalties. No BM25.
 3. **Extractive answer:** Return relevant sentences from top chunks (no LLM generation)
 
 ---
@@ -133,7 +183,7 @@ curl http://localhost:8000/health/db
 
 ### 3. `POST /query`
 
-**Hybrid search endpoint.** Returns answer (extractive), citations (full source details), and retrieved chunks.
+**Semantic search endpoint with signal-term reranking.** Returns answer (extractive), citations (full source details), and retrieved chunks.
 
 **Request:**
 ```bash
@@ -316,8 +366,8 @@ Server listens on `http://localhost:8000`. Visit `/docs` for interactive API exp
 ### 7. Run Tests
 
 ```bash
-pytest
-# Tests cover ingest, query ranking, GTM stage/intent, endpoints, and DB health
+pytest -q
+# 48 passed. Tests cover ingest, query ranking, GTM stage/intent, endpoints, and DB health
 ```
 
 ---
@@ -335,6 +385,7 @@ pytest
 - **Trade-off:** Less fluent summaries vs. guaranteed factual grounding
 
 ### pgvector Cosine Similarity (No BM25 Hybrid)
+- **How:** Retrieval is pgvector cosine; ranking adds deterministic signal-term reranking in Python. There is no BM25 or full-text index.
 - **Why?** Simple, fast, and council minutes don't need keyword ranking
 - **Limitation:** Requires domain-specific vocabulary tuning; best for semantic intent
 - **Future:** Add BM25 (Elasticsearch, Postgres FTS) if keyword matching becomes critical
@@ -360,7 +411,7 @@ pytest
 
 **Run tests:**
 ```bash
-pytest -v
+pytest -q   # 48 passed
 ```
 
 **Evaluation Results:** See [docs/eval-results.md](./docs/eval-results.md)

@@ -55,7 +55,7 @@ STAGE_KEYWORDS = {
         "rfp", "request for proposal", "rfi", "request for information",
         "bid", "bidding", "soliciting", "proposals", "qualified vendors",
         "vendor evaluation", "vendor selection", "procurement", "erp rfp",
-        "enterprise resource planning system", "erp system"
+        "enterprise resource planning system"
     },
     Stage.BUDGET_VOTE: {
         "budget", "appropriation", "approval", "vote", "council approval",
@@ -68,7 +68,7 @@ STAGE_KEYWORDS = {
         "erp system selected", "implementation agreement"
     },
     Stage.GO_LIVE: {
-        "go-live", "implementation", "live", "deployment", "launch",
+        "go-live", "implementation underway", "implemented", "live", "deployment", "launch",
         "deployed", "launched", "in production", "operational",
         "cutover", "transition", "migration", "post-implementation"
     },

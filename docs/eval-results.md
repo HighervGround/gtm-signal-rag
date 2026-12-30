@@ -6,7 +6,7 @@ This document contains live eval results for the GTM layer: stage modeling, inte
 
 **Production-Ready Reranking** (Latest):
 - Implemented intent-aware chunk fetching: 10x multiplier for queries with detected intent (earliest/latest/money/next_step/competitor)
-- Enhanced hybrid search with ERP prioritization: +0.3 similarity boost for chunks explicitly mentioning "ERP" or "enterprise resource planning"
+- Enhanced semantic search + signal-term reranking with ERP prioritization: +0.3 similarity boost for chunks explicitly mentioning "ERP" or "enterprise resource planning"
 - Improved junk filtering in reranking: 95% penalty for junk chunks, keeping them out of results while preserving good signals
 - Better sentence extraction: First-pass search for non-junk ERP sentences, fallback to non-junk sentences, ensures answers contain relevant content
 - Stage-based boosting in reranking: +0.2 boost for ADVISORY chunks to support intent-based ranking (e.g., "which town is earliest")
@@ -212,7 +212,7 @@ Verifies multi-town answers are correct per town:
 
 **`/query` endpoint:**
 1. Detects intent from question
-2. Performs hybrid search (pgvector + keyword)
+2. Performs semantic search (pgvector cosine) with signal-term reranking
 3. Reranks by GTM stage priority and intent
 4. Filters junk signals
 5. Returns structured answer with stage label: `(STAGE_NAME) evidence`
@@ -246,7 +246,7 @@ Verifies multi-town answers are correct per town:
 - **Total chunks:** 66
 - **Junk chunks filtered:** ~20% (ordinances, zoning, vehicles, litigation)
 - **ERP-relevant chunks:** ~40% with stage classification
-- **Average response time:** <100ms (hybrid search + GTM scoring)
+- **Average response time:** <100ms (semantic search + GTM scoring)
 
 ## Failure Cases (Honest Refusal)
 
