@@ -43,7 +43,7 @@ flowchart LR
 - **Retrieval:** pgvector cosine similarity, optional `town` / `signal_tag` filters (substring match, wildcards escaped).
 - **Reranking:** deterministic Python boosts for ERP/Tyler/GFOA terms and advisory stage; heavy penalties for junk (zoning, parcels, ordinances) and chunks with no signal terms.
 - **Answer:** no LLM. The evidence is a sentence extracted from the retrieved chunk, plus a template next step, so quoted text always comes from a source chunk.
-- **Refusal:** if the best reranked score is below 0.3 (or nothing is retrieved), the API returns no citations. This threshold is a hand-picked heuristic, not calibrated.
+- **Refusal:** if the best reranked score is below 0.3 (or nothing is retrieved), the API returns no citations. A town-name guard also refuses when the question names a manifest town (e.g. Suwanee, Duluth) but no retrieved chunk is from that town, so another town's evidence is never substituted. The 0.3 threshold is a hand-picked heuristic, not calibrated.
 - **Stack:** FastAPI, psycopg, pgvector (hosted on Supabase in the author's setup, any Postgres with pgvector works), single-page vanilla-JS UI at `/`.
 
 ## Quickstart
@@ -100,7 +100,7 @@ Questions with a detected intent (earliest, latest, money, next step, competitor
 
 ## Tests
 
-`pytest -q` runs 62 tests, all offline with a mocked database and embedder:
+`pytest -q` runs 71 tests, all offline with a mocked database and embedder:
 
 - ingest: chunking with page numbers, manifest loading, HTML/access-denied rejection, 384-dim embeddings
 - query: refusal paths, filters, top_k, reranking, citation filtering, LIKE-wildcard escaping

@@ -1,6 +1,8 @@
 """Query endpoint implementation: hybrid search + GTM-aware structured answers."""
 from datetime import datetime, date
+from pathlib import Path
 from typing import Optional
+import json
 import re
 
 from app import db
@@ -25,6 +27,53 @@ REQUIRED_SIGNAL_TERMS = {
     "money", "vendor", "stage", "erp", "rfp", 
     "budget", "advisory", "procurement", "finance"
 }
+
+
+_MANIFEST_PATH = Path(__file__).resolve().parent.parent / "data" / "manifest.json"
+_manifest_towns_cache: Optional[list[str]] = None
+
+
+def _normalize_town_name(name: str) -> str:
+    """Normalize a town name for matching: 'St. Cloud'/'Saint Cloud' -> 'st cloud'."""
+    normalized = re.sub(r"[^a-z0-9]+", " ", name.lower()).strip()
+    return re.sub(r"^saint\b", "st", normalized)
+
+
+def _manifest_towns() -> list[str]:
+    """Towns the corpus knows about, from data/manifest.json (cached).
+
+    The manifest lists towns targeted for ingest; some (Suwanee, Duluth)
+    are not ingested yet, so membership here does not mean evidence exists.
+    """
+    global _manifest_towns_cache
+    if _manifest_towns_cache is None:
+        try:
+            entries = json.loads(_MANIFEST_PATH.read_text())
+            _manifest_towns_cache = [e["town"] for e in entries if e.get("town")]
+        except (OSError, ValueError, TypeError):
+            _manifest_towns_cache = []
+    return _manifest_towns_cache
+
+
+def _mentioned_towns(question: str) -> list[str]:
+    """Manifest towns named in the question, e.g. 'What is Suwanee replacing'."""
+    normalized_question = f" {_normalize_town_name(question)} "
+    return [
+        town
+        for town in _manifest_towns()
+        if f" {_normalize_town_name(town)} " in normalized_question
+    ]
+
+
+def _missing_mentioned_towns(question: str, chunks: list[dict]) -> list[str]:
+    """Towns named in the question with no retrieved chunk from that town.
+
+    Semantic similarity alone cannot refuse these: 'What is Suwanee
+    replacing' scores well against other towns' ERP text, so without this
+    guard the answer silently substitutes a different town's evidence.
+    """
+    retrieved = {_normalize_town_name(c["town"]) for c in chunks}
+    return [t for t in _mentioned_towns(question) if _normalize_town_name(t) not in retrieved]
 
 
 def _like_pattern(value: str) -> str:
@@ -140,7 +189,17 @@ def answer_question(
     
     if not clean_chunks:
         clean_chunks = chunks_with_scores  # Fallback if all filtered
-    
+
+    # Town-name guard: if the question names a town (e.g. Suwanee, Duluth)
+    # and no surviving chunk is from that town, refuse rather than answer
+    # with another town's evidence.
+    if _missing_mentioned_towns(question, clean_chunks):
+        return QueryResponse(
+            answer="No evidence in corpus for this question.",
+            citations=[],
+            retrieved_chunks=[],
+        )
+
     # Build retrieved chunks response
     retrieved_chunks = [
         RetrievedChunk(

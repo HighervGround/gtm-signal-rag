@@ -404,3 +404,62 @@ def test_town_filter_wildcard_is_literal(fake_embedder, mock_db_connection):
     query.answer_question(question="ERP?", town="%")
     params = mock_db_connection.execute.call_args[0][1]
     assert params[0] == "%\\%%"
+
+
+# --- Town-name refusal guard ---------------------------------------------
+# Suwanee and Duluth are in data/manifest.json but not ingested. Their
+# questions score well against other towns' ERP text, so the similarity
+# threshold alone answered with the wrong town's evidence (live eval,
+# 2026-12-30). The guard must refuse instead.
+
+_OTHER_TOWN_CHUNKS = [
+    (1, 1, 0, 1, "Garden City council approved Tyler Technologies ERP agreement for finance software", ["erp"], "Garden City", "GA", "2025-02-03", "http://example.com/garden", 0.85),
+    (2, 2, 0, 1, "St. Cloud council approved GFOA enterprise resource planning advisory agreement", ["erp"], "St. Cloud", "FL", "2024-12-12", "http://example.com/stcloud", 0.80),
+]
+
+
+@pytest.mark.parametrize("question", [
+    "What is Suwanee replacing",
+    "What ERP vendor did Duluth select?",
+    "What is suwanee replacing?",  # case-insensitive
+])
+def test_named_town_without_evidence_refuses(fake_embedder, mock_db_connection, question):
+    mock_db_connection.execute.return_value.fetchall.return_value = list(_OTHER_TOWN_CHUNKS)
+    response = query.answer_question(question=question, top_k=5)
+    assert response.answer == "No evidence in corpus for this question."
+    assert response.citations == []
+    assert response.retrieved_chunks == []
+
+
+def test_named_town_with_evidence_answers(fake_embedder, mock_db_connection):
+    mock_db_connection.execute.return_value.fetchall.return_value = [
+        (1, 1, 0, 1, "Columbus council issued an enterprise resource planning RFP for ERP replacement", ["erp"], "Columbus", "GA", "2026-08-25", "http://example.com/columbus", 0.85),
+    ]
+    response = query.answer_question(question="What should AE do next in Columbus", top_k=5)
+    assert "Columbus" in response.answer
+    assert response.citations
+
+
+@pytest.mark.parametrize("question", [
+    "What ERP advisory work did St. Cloud approve?",
+    "What ERP advisory work did St Cloud approve?",  # no period
+    "What ERP advisory work did Saint Cloud approve?",
+])
+def test_st_cloud_name_variants_answer(fake_embedder, mock_db_connection, question):
+    mock_db_connection.execute.return_value.fetchall.return_value = list(_OTHER_TOWN_CHUNKS)
+    response = query.answer_question(question=question, top_k=5)
+    assert response.answer != "No evidence in corpus for this question."
+
+
+def test_no_named_town_still_answers(fake_embedder, mock_db_connection):
+    mock_db_connection.execute.return_value.fetchall.return_value = list(_OTHER_TOWN_CHUNKS)
+    response = query.answer_question(question="Which town already has Tyler Technologies?", top_k=5)
+    assert response.answer != "No evidence in corpus for this question."
+
+
+def test_mentioned_towns_detection():
+    assert query._mentioned_towns("What is Suwanee replacing") == ["Suwanee"]
+    assert query._mentioned_towns("ERP signal in Garden City") == ["Garden City"]
+    assert query._mentioned_towns("Which town is earliest in buying cycle") == []
+    # Substring of another word must not match
+    assert query._mentioned_towns("What about Columbusville ERP?") == []
