@@ -4,7 +4,7 @@ This document contains live eval results for the GTM layer: stage modeling, inte
 
 ## Latest Improvements
 
-**Production-Ready Reranking** (Latest):
+**Reranking changes:**
 - Implemented intent-aware chunk fetching: 10x multiplier for queries with detected intent (earliest/latest/money/next_step/competitor)
 - Enhanced semantic search + signal-term reranking with ERP prioritization: +0.3 similarity boost for chunks explicitly mentioning "ERP" or "enterprise resource planning"
 - Improved junk filtering in reranking: 95% penalty for junk chunks, keeping them out of results while preserving good signals
@@ -13,7 +13,7 @@ This document contains live eval results for the GTM layer: stage modeling, inte
 
 **Result:** "Which town is earliest in buying cycle" now correctly returns St. Cloud ADVISORY first, with full ERP agreement details and $206K budget extracted. Territory brief ranks by stage (ADVISORY < RFP < BUDGET < AGREEMENT < GO_LIVE).
 
-## Eval Script: 6 Live Tests
+## Eval Script: 6 Offline Tests (synthetic fixtures)
 
 **Location:** `tests/test_gtm_eval.py`
 
@@ -227,27 +227,6 @@ Verifies multi-town answers are correct per town:
 6. Determines town/stage-specific next step
 7. Returns sorted by stage (go-live first for AE opportunities)
 
-## Key Improvements Over Previous Version
-
-| Metric | Before | After |
-|--------|--------|-------|
-| **Stage detection** | None | 1-5 scale with keywords |
-| **Intent support** | Generic | 5 intents: earliest/latest/money/next_step/competitor |
-| **Answer format** | Sentence only | Structured: town + stage + evidence + next_step + money + vendor + date |
-| **Territory brief quality** | First non-junk chunk | Best-scoring chunk by ERP relevance |
-| **Junk filtering** | None | Detects ordinance, zoning, vehicle, parking, regularly scheduled, litigation |
-| **Next step specificity** | Generic "follow up" | Town-specific: St Cloud "engage finance/IT", Columbus "ask RFP winner timeline", Garden City "land contract expand modules" |
-| **Multi-town answers** | Unranked | Reranked by intent (earliest=advisory first, latest=go-live first) |
-| **ERP focus** | Generic keywords | 20-point bonus for "enterprise resource planning", 15 for "erp", skips non-ERP contracts |
-
-## Corpus Statistics
-
-- **Documents ingested:** 3 (Columbus GA, Garden City GA, St. Cloud FL)
-- **Total chunks:** 66
-- **Junk chunks filtered:** ~20% (ordinances, zoning, vehicles, litigation)
-- **ERP-relevant chunks:** ~40% with stage classification
-- **Average response time:** <100ms (semantic search + GTM scoring)
-
 ## Failure Cases (Honest Refusal)
 
 The system correctly refuses to answer when:
@@ -259,18 +238,18 @@ The system correctly refuses to answer when:
 - Corpus has no Suwanee documents (access denied)
 - System refuses to guess rather than fabricate
 
-This demonstrates responsible AI: acknowledging corpus limitations honestly rather than hallucinating signals.
+Refusal is a score-threshold heuristic, so a question that is semantically close to ingested ERP text can still return a (cited) answer.
 
 ## Next Steps for AE
 
 For each town in territory brief:
-- **St. Cloud (ADVISORY)**: "Engage finance/IT director before requirements lock" → Set meeting with CFO/CTO
-- **Columbus (RFP)**: "Ask RFP winner timeline, identify module gaps" → Follow up on vendor responses
-- **Garden City (BUDGET)**: "Monitor budget vote, prepare for approval" → Schedule pre-implementation kickoff
+- **St. Cloud (ADVISORY)**: "Engage finance/IT director before requirements lock"
+- **Columbus (RFP)**: "Ask winner timeline, identify module gaps, demo gaps"
+- **Garden City (VENDOR_AGREEMENT)**: "Land contract, expand to Tyler modules, clarify displacement timing"
 
-## Live six-question gate (Dec 15, 2026, against the ingested corpus)
+## Manual six-question run against the ingested corpus (not part of `pytest`)
 
-Verified live after the deterministic ranking fix (commit `0a4a7bb`):
+Recorded by hand against the live database after the deterministic ranking fix. It needs a populated Postgres, so it is not reproducible offline:
 
 1. Earliest in buying cycle: **St. Cloud, FL**, ERP advisory up to $206,000 (GFOA), Dec 12, 2024. PASS
 2. Council voted money for finance/ERP software: **St. Cloud** $206,000 advisory and **Garden City** Tyler Technologies agreement. PASS
